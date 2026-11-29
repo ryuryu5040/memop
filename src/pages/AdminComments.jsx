@@ -9,6 +9,7 @@ import { supabase } from "../lib/supabase.js";
 import { ADMIN_COMMENT_DELETE_UNAVAILABLE_MESSAGE, deleteCommentAsAdmin } from "../lib/pinComments.js";
 import { getPinEmoji } from "../lib/pinTypes.js";
 import { useCommentDisplayNames } from "../lib/userDisplayNames.js";
+import { DEFAULT_DISPLAY_NAME } from "../lib/displayName.js";
 
 const PAGE_SIZE = 50;
 const pageButton = "btn btn-sm";
@@ -174,7 +175,7 @@ export default function AdminComments({ isAdmin, roleChecked, refreshRole }) {
 
   // コメント1件分の表示
   function renderComment(comment) {
-    const author = comment.creator_username?.trim().replace(/^@/, "");
+    const author = commentDisplayNames.get(comment.user_id) ?? DEFAULT_DISPLAY_NAME;
     const postedAt = comment.created_at ? new Date(comment.created_at) : null;
     const target = new URLSearchParams({ pin: comment.pin_id, comment: comment.comment_id });
     const isEditingComment = editingCommentId === comment.comment_id;
@@ -223,10 +224,10 @@ export default function AdminComments({ isAdmin, roleChecked, refreshRole }) {
                   className="relative z-10 break-all font-semibold text-accent-strong underline underline-offset-2"
                   title="ユーザー管理で投稿者を開く"
                 >
-                  {commentDisplayNames.get(comment.user_id) ?? (author ? `@${author}` : comment.user_id)}
+                  {author}
                 </Link>
               ) : (
-                <span className="break-all font-semibold">{author ? `@${author}` : "投稿者不明"}</span>
+                <span className="break-all font-semibold">{author}</span>
               )}
               {postedAt && <time dateTime={comment.created_at}>{commentDate.format(postedAt)}</time>}
             </p>

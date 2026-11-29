@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { supabase } from "../lib/supabase.js";
 import ErrorMessage from "../components/ErrorMessage.jsx";
 import Loading from "../components/Loading.jsx";
+import { DEFAULT_DISPLAY_NAME } from "../lib/displayName.js";
 
 const PAGE_SIZE = 50;
 const buttonClass = "btn btn-sm";
@@ -177,7 +178,7 @@ export default function AdminUsers({ currentUserId, linkedUserId, isAdmin, roleC
                           <div className="w-full min-w-0 sm:w-auto sm:flex-1">
                             <p className="break-all text-slate-800">
                               <span className="mr-2 text-sm text-sub">ユーザー名</span>
-                              <span className="font-medium">{user.display_name || "未設定"}</span>
+                              <span className="font-medium">{user.display_name ?? DEFAULT_DISPLAY_NAME}</span>
                               {user.user_id === currentUserId && <span className="ml-2 text-xs text-slate-500">自分</span>}
                               {isLinkedUser && <span className="ml-2 text-xs text-accent-strong">選択中のユーザー</span>}
                             </p>

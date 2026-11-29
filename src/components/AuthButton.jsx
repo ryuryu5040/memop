@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { supabase } from "../lib/supabase.js";
-import { getGithubUsername } from "../lib/displayName.js";
+import { DEFAULT_DISPLAY_NAME } from "../lib/displayName.js";
 import Icon from "./Icon.jsx";
 import { showToast } from "../lib/toast.js";
 
@@ -157,13 +157,8 @@ export default function AuthButton({ centered = false, profile }) {
 
   // ログイン済みの場合
   if (session) {
-    const githubUsername = getGithubUsername(session.user);
-
     const customName = profile?.userId === session.user.id ? profile.displayName : null;
-    const fallbackName = githubUsername
-      ? `@${githubUsername}`
-      : session.user.email ?? "ログイン中";
-    const displayName = customName ?? fallbackName;
+    const displayName = customName ?? DEFAULT_DISPLAY_NAME;
 
     return (
       <div ref={rootRef} className="relative flex min-w-0 shrink-0 items-center gap-1">

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import AuthButton from "../components/AuthButton.jsx";
 import Loading from "../components/Loading.jsx";
+import { DEFAULT_DISPLAY_NAME } from "../lib/displayName.js";
 import { DISPLAY_NAME_MAX_LENGTH, getDisplayNameError, isDisplayNameUnavailable } from "../lib/userDisplayNames.js";
 
 export default function ProfileSettings({ currentUser, authChecked, displayNameSettings }) {
@@ -73,6 +74,7 @@ export default function ProfileSettings({ currentUser, authChecked, displayNameS
                 type="text"
                 required
                 value={displayName}
+                placeholder={DEFAULT_DISPLAY_NAME}
                 disabled={saving}
                 aria-invalid={fieldError ? true : undefined}
                 aria-describedby={fieldError ? "display-name-hint display-name-error" : "display-name-hint"}
@@ -84,7 +86,7 @@ export default function ProfileSettings({ currentUser, authChecked, displayNameS
                 }}
               />
               <p id="display-name-hint" className="mt-2 text-sm text-sub">
-                ヘッダーとコメントに表示されます。{DISPLAY_NAME_MAX_LENGTH}文字以内で入力してください。
+                未設定の場合は「{DEFAULT_DISPLAY_NAME}」と表示されます。{DISPLAY_NAME_MAX_LENGTH}文字以内で入力してください。
               </p>
               {fieldError && <p id="display-name-error" role="alert" className="notice-error mt-2">{fieldError}</p>}
             </div>
