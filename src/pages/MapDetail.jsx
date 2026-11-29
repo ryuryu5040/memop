@@ -178,6 +178,9 @@ export default function MapDetail({ currentUser, isAdmin, profile }) {
   const isTileMapOpen = Boolean(map) && isTileMap(map);
   const addressPinSetup = map && !isTileMapOpen ? getAddressPinSetup(map) : { ok: false };
   const canPlaceByAddress = Boolean(currentUser) && (isTileMapOpen || addressPinSetup.ok) && !landmarkSettings;
+  const compactToolbarButton = canPlaceByAddress
+    ? "max-[440px]:gap-1 max-[440px]:px-2 max-[440px]:[&>svg]:hidden max-[320px]:px-1 max-[320px]:text-xs"
+    : "";
   // 設定のメニューは，画像のマップの作成者・管理者に，SQL を適用済みのときだけ出す
   const canEditAddressPins = canEditMap && map && !isTileMap(map) && hasAddressPinColumns(map);
   // ピンの星評価（#47）．評価機能のオン・オフは，作成者・管理者に，SQL を適用済みのときだけ出す
@@ -1812,7 +1815,7 @@ export default function MapDetail({ currentUser, isAdmin, profile }) {
             地図の上に重ねる操作．左に絞り込み，右にピン一覧．
             狭い画面で両方開くと重なるので，片方を開いたらもう片方は閉じる．
           */}
-          <div className={`pointer-events-none absolute inset-x-3 top-3 z-30 items-start justify-between gap-2 ${selectedPin ? "hidden sm:flex" : "flex"}`}>
+          <div className={`pointer-events-none absolute inset-x-3 top-3 z-30 items-start justify-between gap-2 max-[440px]:gap-1 ${selectedPin ? "hidden sm:flex" : "flex"}`}>
             <button
               type="button"
               onClick={() => {
@@ -1822,7 +1825,7 @@ export default function MapDetail({ currentUser, isAdmin, profile }) {
               }}
               aria-expanded={filtersOpen}
               aria-controls="map-filters"
-              className={`btn pointer-events-auto shadow-sm ${filtersOpen ? "border-ink" : ""}`}
+              className={`btn pointer-events-auto shadow-sm ${compactToolbarButton} ${filtersOpen ? "border-ink" : ""}`}
             >
               <Icon name="filter" />
               絞り込み
@@ -1833,7 +1836,7 @@ export default function MapDetail({ currentUser, isAdmin, profile }) {
               )}
             </button>
 
-            <div className="flex items-start gap-2">
+            <div className="flex items-start gap-2 max-[440px]:gap-1">
               {/* 住所からピンを置く（#25）．地図のマップと，有効にしてある画像のマップで，ログインしているときだけ出す */}
               {canPlaceByAddress && (
                 <button
@@ -1846,7 +1849,7 @@ export default function MapDetail({ currentUser, isAdmin, profile }) {
                     setIsEditingPin(false);
                   }}
                   aria-expanded={addressPlacerOpen}
-                  className={`btn pointer-events-auto shadow-sm ${addressPlacerOpen ? "border-ink" : ""}`}
+                  className={`btn pointer-events-auto shadow-sm ${compactToolbarButton} ${addressPlacerOpen ? "border-ink" : ""}`}
                 >
                   <Icon name="search" />
                   住所から置く
@@ -1862,7 +1865,7 @@ export default function MapDetail({ currentUser, isAdmin, profile }) {
                 }}
                 aria-expanded={isPinListOpen}
                 aria-controls="map-pin-list"
-                className={`btn pointer-events-auto shadow-sm ${isPinListOpen ? "border-ink" : ""}`}
+                className={`btn pointer-events-auto shadow-sm ${compactToolbarButton} ${canPlaceByAddress ? "max-[320px]:flex-col max-[320px]:gap-0" : ""} ${isPinListOpen ? "border-ink" : ""}`}
               >
                 <Icon name="list" />
                 ピン

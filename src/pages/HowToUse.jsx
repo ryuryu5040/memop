@@ -1,4 +1,5 @@
 import { Link } from "react-router-dom";
+import { DEFAULT_DISPLAY_NAME } from "../lib/displayName.js";
 
 export default function HowToUse() {
   return (
@@ -13,6 +14,19 @@ export default function HowToUse() {
       </div>
 
       <div className="space-y-6">
+        <section aria-labelledby="username-guide" className="rounded-2xl border border-line bg-surface p-5 sm:p-6">
+          <h2 id="username-guide" className="text-xl font-bold text-ink">
+            ユーザー名を登録する
+          </h2>
+          <p className="mt-3 leading-7 text-sub">
+            ログイン後、画面右上のメニューを開き、一番上の名前を選びます。未設定の場合は「{DEFAULT_DISPLAY_NAME}」と表示されます。
+            ユーザー名を入力し、「保存する」を押してください。
+          </p>
+          <Link to="/settings/profile" className="btn mt-3">
+            ユーザー名の設定を開く
+          </Link>
+        </section>
+
         <section aria-labelledby="posting-guidelines" className="rounded-2xl border border-line bg-surface p-5 sm:p-6">
           <h2 id="posting-guidelines" className="text-xl font-bold text-ink">
             <span aria-hidden="true" className="mr-2">⚠️</span>
