@@ -23,6 +23,7 @@ import { useKeyboardViewport } from "./lib/useKeyboardViewport.js";
 // issue #28 用のテストページ追加
 import TestMapView from "./pages/TestMapView.jsx";
 import NotFound from "./pages/NotFound.jsx";
+import HowToUse from "./pages/HowToUse.jsx";
 
 /**
  * アプリ全体の入れ物．
@@ -56,6 +57,18 @@ export default function App() {
       authChecked={authChecked}
       isAdmin={isAdmin}
     />
+  );
+  const mapCreationPage = currentUser ? <MapUpload /> : (
+    <div className="h-full overflow-auto px-4 py-10 sm:py-16">
+      <section className="mx-auto w-full max-w-sm" aria-labelledby="map-creation-login">
+        <h1 id="map-creation-login" className="text-xl font-bold text-ink">
+          地図を作成するにはログインしてください
+        </h1>
+        <div className="mt-6">
+          <AuthButton centered />
+        </div>
+      </section>
+    </div>
   );
 
   // 今フォルダの中にいる場合，「新しいマップ」もそのフォルダの中に作られるようにする．
@@ -126,6 +139,14 @@ export default function App() {
             新しいマップ
           </button>
         )}
+        
+        <Link
+          to="/how-to-use"
+          className="shrink-0 rounded-lg px-3 py-2 text-sm text-sub hover:bg-ink/5 hover:text-ink"
+        >
+          使い方
+        </Link>
+
         {/* 未ログインのトップは画面中央にログイン欄があるので，ヘッダーには重ねて出さない */}
         {!(authChecked && !currentUser && location.pathname === "/") && <AuthButton />}
       </header>
@@ -133,9 +154,10 @@ export default function App() {
       <main className="min-h-0 min-w-0 flex-1 overflow-x-hidden">
         <Routes>
           <Route path="/" element={mapList} />
+          <Route path="/how-to-use" element={<HowToUse />} />
           <Route path="/public-maps" element={<MapList key={`public-${accessKey}`} currentUser={currentUser} authChecked={authChecked} isAdmin={isAdmin} publicOnly />} />
           <Route path="/folders/:folderId" element={mapList} />
-          <Route path="/maps/new" element={<MapUpload />} />
+          <Route path="/maps/new" element={authChecked ? mapCreationPage : <Loading />} />
           <Route
             path="/maps/:id"
             element={authChecked ? (
