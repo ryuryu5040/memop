@@ -14,6 +14,8 @@ const ownMap = "10000000-0000-4000-8000-000000000003";
 const unlisted = "10000000-0000-4000-8000-000000000004";
 const load = (path) => readFile(new URL(path, import.meta.url), "utf8");
 await db.exec(await load("./fixtures/map-access-schema.sql"));
+// 本物の Supabase にある管理用のロール．予算・タグの SQL が権限を付けるので，架空の DB にも作っておく
+await db.exec("create role service_role");
 await db.exec(`
   alter table public.pins add column x real default .5, add column y real default .5,
     add column content text default '', add column pin_type text default 'restaurant',
