@@ -270,7 +270,18 @@ export default function AdminUsers({ currentUserId, linkedUserId, isAdmin, roleC
                               </dd>
                             </dl>
                           </div>
-                          <div className="flex flex-wrap gap-2">
+                          <div className="flex flex-col gap-2">
+                            <button
+                              type="button"
+                              className={buttonClass}
+                              aria-label={`${user.email || user.user_id} を${user.is_admin ? "一般ユーザーにする" : "管理者にする"}`}
+                              disabled={saving || restricted}
+                              title={restricted ? "先に作成制限を解除してください" : undefined}
+                              onClick={() => changeAdminRole(user)}
+                            >
+                              {savingChange?.userId === user.user_id && savingChange.kind === "role"
+                                ? "保存中…" : actionLabel}
+                            </button>
                             {!user.is_admin && result.restrictedUserIds && (
                               <button
                                 type="button"
@@ -283,17 +294,6 @@ export default function AdminUsers({ currentUserId, linkedUserId, isAdmin, roleC
                                   ? "保存中…" : restrictionLabel}
                               </button>
                             )}
-                            <button
-                              type="button"
-                              className={buttonClass}
-                              aria-label={`${user.email || user.user_id} を${user.is_admin ? "一般ユーザーにする" : "管理者にする"}`}
-                              disabled={saving || restricted}
-                              title={restricted ? "先に作成制限を解除してください" : undefined}
-                              onClick={() => changeAdminRole(user)}
-                            >
-                              {savingChange?.userId === user.user_id && savingChange.kind === "role"
-                                ? "保存中…" : actionLabel}
-                            </button>
                           </div>
                         </li>
                       );

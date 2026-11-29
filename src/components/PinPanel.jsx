@@ -744,11 +744,10 @@ export function PinPanel({
                       disabled={saving}
                       aria-expanded={detailsOpen}
                       aria-controls="pin-details"
-                      className="flex min-h-10 w-full items-center gap-2 rounded-lg border border-line-strong bg-surface px-3 py-2 text-left text-sm font-bold text-ink hover:bg-ink/5 disabled:opacity-50 sm:min-h-9"
+                      className="btn btn-sm px-2.5 text-xs"
                     >
                       <Icon name={detailsOpen ? "chevronUp" : "plus"} />
                       <span>{detailsOpen ? "詳細情報を閉じる" : "詳細情報を追加"}</span>
-                      <span className="ml-auto text-xs font-normal text-sub">カテゴリ・予算・こだわり</span>
                     </button>
                     {/* 閉じている間も，何を選んだかは分かるようにする */}
                     {!detailsOpen && detailLabels.length > 0 && (

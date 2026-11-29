@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Link } from "react-router-dom";
 import AuthButton from "../components/AuthButton.jsx";
 import Loading from "../components/Loading.jsx";
 import { DEFAULT_DISPLAY_NAME } from "../lib/displayName.js";
@@ -97,6 +98,12 @@ export default function ProfileSettings({ currentUser, authChecked, displayNameS
             </button>
           </form>
         )}
+
+        <div className="mt-8">
+          <Link to="/" className="btn btn-primary">
+            戻る
+          </Link>
+        </div>
       </section>
     </div>
   );

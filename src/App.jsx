@@ -107,12 +107,20 @@ export default function App() {
       <ToastHost />
       {/* 共通ヘッダーのメニューを各ページの見出しより手前に出す。 */}
       <header className={`relative z-45 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 border-b border-line bg-surface px-4 py-2 sm:gap-x-3 sm:px-6 ${isMapDetail ? "max-sm:hidden" : ""}`}>
-        <Link
-          to="/"
-          className="mr-auto shrink-0 whitespace-nowrap py-1 text-xl font-black tracking-tight text-rose-400 sm:text-2xl"
-        >
-          めもっぷ
-        </Link>
+        <div className="mr-auto flex shrink-0 items-center gap-1">
+          <Link
+            to="/"
+            className="whitespace-nowrap py-1 text-xl font-black tracking-tight text-rose-400 sm:text-2xl"
+          >
+            めもっぷ
+          </Link>
+          <Link
+            to="/how-to-use"
+            className="whitespace-nowrap rounded-lg px-1.5 py-2 text-xs text-sub hover:bg-ink/5 hover:text-ink"
+          >
+            使い方
+          </Link>
+        </div>
 
         {/* 管理者向けの移動先．スマホでは2段目に回し，はみ出す分は横スクロールで見せる． */}
         {isAdmin && (
@@ -143,13 +151,6 @@ export default function App() {
             新しいマップ
           </button>
         )}
-        
-        <Link
-          to="/how-to-use"
-          className="shrink-0 rounded-lg px-3 py-2 text-sm text-sub hover:bg-ink/5 hover:text-ink"
-        >
-          使い方
-        </Link>
 
         {/* 未ログインのトップは画面中央にログイン欄があるので，ヘッダーには重ねて出さない */}
         {!(authChecked && !currentUser && location.pathname === "/") && (
