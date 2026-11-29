@@ -238,7 +238,7 @@ export default function AdminUsers({ currentUserId, linkedUserId, isAdmin, roleC
                       const actionLabel = user.is_admin ? "管理者を解除" : "管理者にする";
                       const isLinkedUser = user.user_id === linkedUserId;
                       const restricted = result.restrictedUserIds?.has(user.user_id) ?? false;
-                      const restrictionLabel = restricted ? "作成制限を解除" : "作成を制限";
+                      const restrictionLabel = restricted ? "作成制限を解除" : "アカウントを制限";
                       return (
                         // 他の管理ページと同じく，1件ごとに白い枠で区切る．
                         // ただしユーザーには「開く先」が無く，押せるのは権限を変えるボタンだけなので，
