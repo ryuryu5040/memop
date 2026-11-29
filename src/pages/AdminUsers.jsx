@@ -274,7 +274,7 @@ export default function AdminUsers({ currentUserId, linkedUserId, isAdmin, roleC
                             {!user.is_admin && result.restrictedUserIds && (
                               <button
                                 type="button"
-                                className={buttonClass}
+                                className={restricted ? buttonClass : `${buttonClass} border-danger bg-danger text-white hover:bg-danger/90`}
                                 aria-label={`${user.email || user.user_id} の${restrictionLabel}`}
                                 disabled={saving}
                                 onClick={() => changeCreationRestriction(user, restricted)}
