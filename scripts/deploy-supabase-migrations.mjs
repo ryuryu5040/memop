@@ -15,6 +15,10 @@ const stagingHistory = new Map([
   ["20261129000000", "20261129074329"],
 ]);
 const initialVersions = new Set(stagingHistory.keys());
+// 通常のリリースに先立って Supabase に適用した報告フォームの履歴名。
+const preappliedNames = new Map([
+  ["20261202000000", "feedback_reports_20261202000000"],
+]);
 const migrationsDirectory = new URL("../supabase/migrations/", import.meta.url);
 
 export async function deploySupabaseMigrations({
@@ -79,8 +83,10 @@ export async function deploySupabaseMigrations({
   for (const migration of migrations.values()) {
     const { version, name, file } = migration;
     const stagingVersion = ref === "refs/heads/staging" && stagingHistory.get(version);
+    const preappliedName = preappliedNames.get(version);
     if (
       remoteVersions.has(version) || remoteNames.has(name) ||
+      (preappliedName && remoteNames.has(preappliedName)) ||
       verifiedVersions.has(version) || remoteVersions.has(stagingVersion)
     ) {
       continue;

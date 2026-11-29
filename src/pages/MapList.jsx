@@ -978,7 +978,13 @@ export default function MapList({ currentUser, authChecked, isAdmin, publicOnly 
     return (
       <div className="h-full overflow-auto px-4 py-10 sm:py-16">
         <div className="mx-auto w-full max-w-sm">
-          <h2 className="text-xl font-bold text-ink">ログイン</h2>
+          <div className="flex items-center justify-between gap-3">
+            <h2 className="text-xl font-bold text-ink">ログイン</h2>
+            <Link to="/how-to-use" className="btn btn-sm">
+              使い方
+              <Icon name="chevronRight" />
+            </Link>
+          </div>
           <p className="mt-2 text-sm leading-relaxed text-sub">
             画像を地図にして、気になる場所にピンとメモを残せます。マップを作る・保存するにはログインしてください。
           </p>
