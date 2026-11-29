@@ -15,6 +15,7 @@ import { TABELOG_URL_MAX_LENGTH, isTabelogUrl, normalizeTabelogUrl } from "../li
 import { scrollBehavior } from "../lib/motion.js";
 import { formatRatingSummary } from "../lib/pinRatings.js";
 import { PIN_TAGS, PRICE_RANGES, formatPriceRange, getPinTagLabels, normalizeTags, pinDetailLabels } from "../lib/pinPriceTags.js";
+import { MARK_KINDS, markCount } from "../lib/pinMarks.js";
 import { StarRatingInput } from "./StarRating.jsx";
 
 /**
@@ -75,6 +76,12 @@ export function PinPanel({
   myRating = null,
   onRate,
   ratingSaving = false,
+  // 「行ってみたい」「行った」．myMarks は自分が押している種類の Set．人数の列がない（SQL 未適用）ときは出さない
+  myMarks = null,
+  marksStatus = "loading",
+  onReloadMarks,
+  onToggleMark,
+  markSaving = false,
 }) {
   const isNew = !pin?.id;
   const currentUserId = currentUser?.id;
@@ -996,6 +1003,49 @@ export function PinPanel({
                     {label}
                   </span>
                 ))}
+              </div>
+            )}
+
+            {/* 「行ってみたい」「行った」．ほかの人に見えるのは人数だけ */}
+            {pin.kind !== "button" && "want_count" in pin && (
+              <div className="mb-3 flex flex-wrap gap-2">
+                {Object.entries(MARK_KINDS).map(([kind, { label, icon }]) => {
+                  const pressed = marksStatus === "ready" ? Boolean(myMarks?.has(kind)) : undefined;
+                  const text = (
+                    <>
+                      <Icon name={icon} className="size-4" />
+                      {label}
+                      <span className="font-bold">{markCount(pin, kind)}</span>
+                    </>
+                  );
+                  return currentUserId ? (
+                    <button
+                      key={kind}
+                      type="button"
+                      aria-pressed={pressed}
+                      disabled={marksStatus !== "ready" || markSaving}
+                      onClick={() => onToggleMark?.(kind)}
+                      className={`inline-flex min-h-10 items-center gap-1.5 rounded-full border px-3 text-sm transition disabled:opacity-60 ${pressed
+                        ? "border-accent bg-accent-soft font-bold text-accent-strong"
+                        : "border-line bg-surface text-ink hover:bg-ink/5"}`}
+                    >
+                      {text}
+                    </button>
+                  ) : (
+                    <span key={kind} className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-line px-3 text-sm text-sub">
+                      {text}
+                    </span>
+                  );
+                })}
+                {currentUserId && marksStatus === "loading" && (
+                  <p role="status" className="basis-full text-xs text-sub">自分の記録を読み込み中…</p>
+                )}
+                {currentUserId && marksStatus === "error" && (
+                  <div className="flex basis-full flex-wrap items-center gap-2">
+                    <p role="status" className="text-xs text-sub">自分の記録を読み込めませんでした。</p>
+                    <button type="button" className="btn btn-sm" onClick={onReloadMarks}>再読み込み</button>
+                  </div>
+                )}
               </div>
             )}
 

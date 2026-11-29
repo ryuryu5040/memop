@@ -26,6 +26,7 @@ import { useKeyboardViewport } from "./lib/useKeyboardViewport.js";
 import TestMapView from "./pages/TestMapView.jsx";
 import NotFound from "./pages/NotFound.jsx";
 import HowToUse from "./pages/HowToUse.jsx";
+import Rankings from "./pages/Rankings.jsx";
 
 /**
  * アプリ全体の入れ物．
@@ -152,6 +153,20 @@ export default function App() {
           </button>
         )}
 
+        {/* ランキングはログインしている人だけに見せる．
+            スマホの幅ではヘッダーが 2 段にならないよう，文字を隠してアイコンだけにする（読み上げ用の名前は残す） */}
+        {currentUser && (
+          <Link
+            to="/rankings"
+            aria-label="ランキング"
+            title="ランキング"
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-2 text-sm text-sub hover:bg-ink/5 hover:text-ink"
+          >
+            <Icon name="trophy" className="size-5 sm:size-4" />
+            <span className="hidden sm:inline">ランキング</span>
+          </Link>
+        )}
+
         {/* 未ログインのトップは画面中央にログイン欄があるので，ヘッダーには重ねて出さない */}
         {!(authChecked && !currentUser && location.pathname === "/") && (
           <AuthButton profile={displayNameSettings.profile} />
@@ -162,6 +177,7 @@ export default function App() {
         <Routes>
           <Route path="/" element={mapList} />
           <Route path="/how-to-use" element={<HowToUse />} />
+          <Route path="/rankings" element={<Rankings key={`rankings-${accessKey}`} currentUser={currentUser} authChecked={authChecked} />} />
           <Route path="/public-maps" element={<MapList key={`public-${accessKey}`} currentUser={currentUser} authChecked={authChecked} isAdmin={isAdmin} publicOnly />} />
           <Route path="/folders/:folderId" element={mapList} />
           <Route path="/maps/new" element={authChecked ? mapCreationPage : <Loading />} />
