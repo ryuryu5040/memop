@@ -58,6 +58,18 @@ export default function App() {
       isAdmin={isAdmin}
     />
   );
+  const mapCreationPage = currentUser ? <MapUpload /> : (
+    <div className="h-full overflow-auto px-4 py-10 sm:py-16">
+      <section className="mx-auto w-full max-w-sm" aria-labelledby="map-creation-login">
+        <h1 id="map-creation-login" className="text-xl font-bold text-ink">
+          地図を作成するにはログインしてください
+        </h1>
+        <div className="mt-6">
+          <AuthButton centered />
+        </div>
+      </section>
+    </div>
+  );
 
   // 今フォルダの中にいる場合，「新しいマップ」もそのフォルダの中に作られるようにする．
   // ヘッダーは <Routes> の外にあって :folderId を直接は受け取れないので，
@@ -145,7 +157,7 @@ export default function App() {
           <Route path="/how-to-use" element={<HowToUse />} />
           <Route path="/public-maps" element={<MapList key={`public-${accessKey}`} currentUser={currentUser} authChecked={authChecked} isAdmin={isAdmin} publicOnly />} />
           <Route path="/folders/:folderId" element={mapList} />
-          <Route path="/maps/new" element={<MapUpload />} />
+          <Route path="/maps/new" element={authChecked ? mapCreationPage : <Loading />} />
           <Route
             path="/maps/:id"
             element={authChecked ? (

@@ -18,6 +18,7 @@ export default function HowToUse() {
             1. 地図を作成する
           </h2>
           <p className="mt-3 leading-7 text-sub">
+            地図の作成にはログインが必要です。
             画像をアップロードして、自分だけの地図を作成します。
           </p>
         </section>
