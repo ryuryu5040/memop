@@ -68,6 +68,7 @@ import {
   normalizeTags,
   visibleFilterOptions,
 } from "../lib/pinPriceTags.js";
+import { PIN_MARK_UNAVAILABLE_MESSAGE, isPinMarkUnavailableError, toggleMyMark } from "../lib/pinMarks.js";
 
 const MAP_BUTTON_FILTER = "kind:button";
 
@@ -188,6 +189,15 @@ export default function MapDetail({ currentUser, isAdmin }) {
   // 自分で評価を保存した回数．読み込み中に保存したら，その読み込み結果は古いので捨てて読み直す
   const ratingWriteCountRef = useRef(0);
   const [ratingsReloadToken, setRatingsReloadToken] = useState(0);
+  // 自分が押した「行ってみたい」「行った」（ピンの id → 種類の Set）．ほかの人の記録は DB から読めない
+  const [myMarks, setMyMarks] = useState(() => new Map());
+  const [markSavingPinId, setMarkSavingPinId] = useState(null);
+  const markWriteCountRef = useRef(0);
+  const [marksReloadToken, setMarksReloadToken] = useState(0);
+  // 人数の列がある（SQL 適用済みの）ピンだけを対象にする．id の並びだけで判断し，人数が変わるたびには読み直さない
+  const markablePinIds = currentUserId
+    ? pins.filter((pin) => pin.kind !== "button" && "want_count" in pin).map((pin) => pin.id).join(",")
+    : "";
   // 自分の評価を読み込む対象のピン．評価の合計が変わるたびに読み直さないよう，id の並びだけで判断する
   const ratablePinIds = ratingEnabled && currentUserId
     ? pins.filter((pin) => pin.kind !== "button").map((pin) => pin.id).join(",")
@@ -1125,6 +1135,76 @@ export default function MapDetail({ currentUser, isAdmin }) {
     })();
     return () => controller.abort();
   }, [ratablePinIds, ratingsReloadToken]);
+
+  // 自分が押した「行ってみたい」「行った」を読む．RLS により，自分の分だけが返る
+  useEffect(() => {
+    if (!markablePinIds) return;
+    const controller = new AbortController();
+    const writeCountAtStart = markWriteCountRef.current;
+    (async () => {
+      const results = await Promise.all(chunkIds(markablePinIds.split(","), 100).map((ids) =>
+        supabase.from("pin_marks").select("pin_id, kind").in("pin_id", ids).abortSignal(controller.signal)));
+      if (controller.signal.aborted) return;
+      // 読み込んでいる間に自分で押していたら，この結果は古いので読み直す
+      if (markWriteCountRef.current !== writeCountAtStart) {
+        setMarksReloadToken((token) => token + 1);
+        return;
+      }
+      const loadError = results.find((result) => result.error)?.error;
+      if (loadError) {
+        if (!isPinMarkUnavailableError(loadError)) console.error("自分の「行ってみたい」「行った」の読み込みに失敗", loadError);
+        setMyMarks(new Map());
+        return;
+      }
+      const next = new Map();
+      for (const row of results.flatMap((result) => result.data)) {
+        if (!next.has(row.pin_id)) next.set(row.pin_id, new Set());
+        next.get(row.pin_id).add(row.kind);
+      }
+      setMyMarks(next);
+    })();
+    return () => controller.abort();
+  }, [markablePinIds, marksReloadToken]);
+
+  /** 自分の「行ってみたい」「行った」を押す・取り消す */
+  async function handleToggleMark(pinId, kind) {
+    if (!currentUserId || markSavingPinId) return;
+    const on = !myMarks.get(pinId)?.has(kind);
+
+    setMarkSavingPinId(pinId);
+    setPinError("");
+    try {
+      const { ok, error: markError } = await toggleMyMark(supabase, { pinId, userId: currentUserId, kind, on });
+      markWriteCountRef.current += 1;
+      if (!ok) {
+        console.error("「行ってみたい」「行った」の保存に失敗", markError);
+        setPinError(isPinMarkUnavailableError(markError)
+          ? PIN_MARK_UNAVAILABLE_MESSAGE
+          : "保存できませんでした。このピンを見られなくなった可能性があります。");
+        return;
+      }
+      setMyMarks((current) => {
+        const next = new Map(current);
+        const kinds = new Set(next.get(pinId));
+        if (on) kinds.add(kind);
+        else kinds.delete(kind);
+        next.set(pinId, kinds);
+        return next;
+      });
+      // リアルタイムの反映を待たずに，人数をすぐ更新する
+      const { data } = await supabase.from("pins").select("id, want_count, been_count").eq("id", pinId).maybeSingle();
+      if (data) {
+        const merge = (pin) => (pin?.id === pinId ? { ...pin, want_count: data.want_count, been_count: data.been_count } : pin);
+        setPins((current) => current.map(merge));
+        setSelectedPin((current) => merge(current));
+      }
+    } catch (e) {
+      console.error("「行ってみたい」「行った」の保存中に予期しないエラー", e);
+      setPinError(`予期しないエラーが発生しました．${e?.message ?? e}`);
+    } finally {
+      setMarkSavingPinId(null);
+    }
+  }
 
   /** ピンの合計と件数を読み直して，手元のピンに反映する（リアルタイムの反映を待たずに平均を更新する） */
   async function refreshPinRatingTotals(pinId) {
@@ -2168,6 +2248,9 @@ export default function MapDetail({ currentUser, isAdmin }) {
             myRating={ratingEnabled ? myRatings.get(selectedPin.id) ?? null : null}
             onRate={(rating) => handleRatePin(selectedPin.id, rating)}
             ratingSaving={ratingSavingPinId !== null && ratingSavingPinId === selectedPin.id}
+            myMarks={myMarks.get(selectedPin.id) ?? null}
+            onToggleMark={(kind) => handleToggleMark(selectedPin.id, kind)}
+            markSaving={markSavingPinId !== null && markSavingPinId === selectedPin.id}
           />
         )}
         {requestedPinMissing && (

@@ -89,6 +89,13 @@ for (const [title,priceRange,tags] of [
   await db.query("update public.pins set price_range=$2, tags=$3 where map_id=$1 and title=$4",[mapA,priceRange,tags,title]);
 }
 
+// 「行ってみたい」「行った」とランキング．作成者の架空の記録をいくつか入れておく．
+// 閲覧ユーザーでログインすると，ピンの詳細でボタンを押せ，ヘッダーの「ランキング」から並びを確かめられる．
+await db.exec(await load("../supabase/migrations/20261201000000_pin_marks.sql"));
+await db.query(`insert into public.pin_marks(pin_id,user_id,kind)
+  select pin.id,$1,mark.kind from public.pins as pin, unnest(array['want','been']) as mark(kind)
+  where pin.title in ('駅前のラーメン屋','角のカフェ','豊洲駅') and (mark.kind='want' or pin.title='駅前のラーメン屋')`,[owner]);
+
 // ポートは環境変数で変えられる（すでに別の確認用サーバーが動いているときに使う）．
 const uiPort=Number(process.env.PREVIEW_UI_PORT??4179);
 const apiPort=Number(process.env.PREVIEW_API_PORT??55439);
@@ -112,7 +119,7 @@ function getUserId(req) {
   catch { return null; }
 }
 function user(id) { return {id,aud:"authenticated",email:id===owner?"owner@example.test":"viewer@example.test",app_metadata:{provider:"email"},user_metadata:{},created_at:new Date().toISOString()}; }
-const tables=new Set(["maps","pins","pin_comments","saved_maps","folders","saved_folders","pin_ratings"]);
+const tables=new Set(["maps","pins","pin_comments","saved_maps","folders","saved_folders","pin_ratings","pin_marks"]);
 const ident=(value)=>{if(!/^[a-z_]+$/.test(value))throw Error("invalid column");return '"'+value+'"';};
 
 const api=http.createServer(async (req,res)=>{
@@ -160,6 +167,9 @@ const api=http.createServer(async (req,res)=>{
         }
         const column=ident(key);
         if(filter.startsWith("eq."))conditions.push(`${column}=${val(filter.slice(3))}`);
+        // ランキング（「人数が0より大きい」）で使う
+        else if(filter.startsWith("gt."))conditions.push(`${column}>${val(Number(filter.slice(3)))}`);
+        else if(filter.startsWith("neq."))conditions.push(`${column}<>${val(filter.slice(4))}`);
         else if(filter==="is.null")conditions.push(`${column} is null`);
         else if(filter.startsWith("in.("))conditions.push(`${column}=any(${val(filter.slice(4,-1).split(","))}::uuid[])`);
         else throw Error("unsupported filter");
