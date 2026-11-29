@@ -12,6 +12,7 @@ import Icon from "./Icon.jsx";
 import { TABELOG_URL_MAX_LENGTH, isTabelogUrl, normalizeTabelogUrl } from "../lib/tabelogUrl.js";
 import { scrollBehavior } from "../lib/motion.js";
 import { formatRatingSummary } from "../lib/pinRatings.js";
+import { PIN_TAGS, PRICE_RANGES, formatPriceRange, getPinTagLabels, normalizeTags } from "../lib/pinPriceTags.js";
 import { StarRatingInput } from "./StarRating.jsx";
 
 /**
@@ -84,6 +85,16 @@ export function PinPanel({
   const [subcategory, setSubcategory] = useState(null);
   // ピンを追加するときに付ける評価（任意，#47）
   const [newRating, setNewRating] = useState(null);
+  // 予算（1つ）とこだわりタグ（複数）．どちらも任意（lib/pinPriceTags.js）
+  const [priceRange, setPriceRange] = useState(null);
+  const [tags, setTags] = useState([]);
+  const savedTagsKey = normalizeTags(pin?.tags).join(",");
+
+  function toggleTag(value) {
+    setTags((current) => normalizeTags(current.includes(value)
+      ? current.filter((tag) => tag !== value)
+      : [...current, value]));
+  }
   const selectedCategory = getPinCategory(category);
   // ピンの種類（メモ／ボタン）と，ボタンのときの移動先（#67）
   const [kind, setKind] = useState("pin");
@@ -145,6 +156,8 @@ export function PinPanel({
     resetCategory(pin?.category, pin?.subcategory);
     // 別の場所に置き直したときなどに，前のピンで選んだ評価を持ち越さない（#47）
     setNewRating(null);
+    setPriceRange(formatPriceRange(pin?.price_range) ? pin.price_range : null);
+    setTags(savedTagsKey ? savedTagsKey.split(",") : []);
     // 既存4種類に含まれない場合は自由入力として扱う
     const isCustomPinType =
       pin?.pin_type &&
@@ -164,6 +177,8 @@ export function PinPanel({
     pin?.kind,
     pin?.link_map_id,
     pin?.tabelog_url,
+    pin?.price_range,
+    savedTagsKey,
   ]);
 
   useEffect(() => {
@@ -427,6 +442,9 @@ export function PinPanel({
       kind,
       linkMapId: kind === "button" ? linkMapId : null,
       tabelogUrl: kind === "button" ? null : normalizedTabelogUrl,
+      // マップ移動のボタンは場所ではないので，予算もタグも持たせない
+      priceRange: kind === "button" ? null : priceRange,
+      tags: kind === "button" ? [] : tags,
       // 評価は追加するときだけ一緒に送る．付けたあとの変更は，表示モードの星から行う
       rating: isNew && ratingEnabled && kind !== "button" ? newRating : null,
     };
@@ -446,6 +464,8 @@ export function PinPanel({
     setLinkMapId(pin?.link_map_id ?? mapOptions[0]?.id ?? "");
     setTabelogUrl(pin?.tabelog_url ?? "");
     resetCategory(pin?.category, pin?.subcategory);
+    setPriceRange(formatPriceRange(pin?.price_range) ? pin.price_range : null);
+    setTags(normalizeTags(pin?.tags));
     setShowOnlyMyMaps(false);
 
     // 既存4種類に含まれない場合は自由入力として元に戻す
@@ -767,6 +787,48 @@ export function PinPanel({
                     )}
                   </div>
 
+                  {/* 予算（任意）．1つだけ選ぶ．もう一度押すと外れる */}
+                  {kind !== "button" && (
+                    <div>
+                      <p id="pin-price-label" className="text-xs font-bold text-sub">予算（任意）</p>
+                      <div role="group" aria-labelledby="pin-price-label" className="mt-1.5 flex flex-wrap gap-1.5">
+                        {PRICE_RANGES.map((option) => (
+                          <button
+                            key={option.value}
+                            type="button"
+                            onClick={() => setPriceRange((current) => (current === option.value ? null : option.value))}
+                            disabled={saving}
+                            aria-pressed={priceRange === option.value}
+                            className={chipClassName(priceRange === option.value)}
+                          >
+                            {option.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* こだわり（任意）．いくつでも選べる */}
+                  {kind !== "button" && (
+                    <div>
+                      <p id="pin-tags-label" className="text-xs font-bold text-sub">こだわり（任意・複数可）</p>
+                      <div role="group" aria-labelledby="pin-tags-label" className="mt-1.5 flex flex-wrap gap-1.5">
+                        {PIN_TAGS.map((option) => (
+                          <button
+                            key={option.value}
+                            type="button"
+                            onClick={() => toggleTag(option.value)}
+                            disabled={saving}
+                            aria-pressed={tags.includes(option.value)}
+                            className={chipClassName(tags.includes(option.value))}
+                          >
+                            {option.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
                   {/* 追加するときの評価（任意，#47）．評価機能がオンのマップの，ボタンではないピンだけ */}
                   {isNew && ratingEnabled && kind !== "button" && (
                     <div>
@@ -875,6 +937,23 @@ export function PinPanel({
                   {formatPinCategory(pin)}
                 </span>
               </p>
+            )}
+
+            {/* 予算とこだわり */}
+            {pin.kind !== "button" && (formatPriceRange(pin.price_range) || getPinTagLabels(pin).length > 0) && (
+              <div className="mb-2 flex flex-wrap gap-1.5">
+                {formatPriceRange(pin.price_range) && (
+                  <span className="inline-block rounded-full bg-paper px-2.5 py-0.5 text-xs font-bold text-ink ring-1 ring-line">
+                    <span className="sr-only">予算：</span>
+                    {formatPriceRange(pin.price_range)}
+                  </span>
+                )}
+                {getPinTagLabels(pin).map((label) => (
+                  <span key={label} className="inline-block rounded-full bg-paper px-2.5 py-0.5 text-xs text-sub ring-1 ring-line">
+                    {label}
+                  </span>
+                ))}
+              </div>
             )}
 
             {/* ピンの星評価（#47）．ほかの人に見えるのは平均と件数だけ */}
