@@ -3,6 +3,7 @@ import { supabase } from "../lib/supabase.js";
 import ErrorMessage from "../components/ErrorMessage.jsx";
 import Loading from "../components/Loading.jsx";
 import { DEFAULT_DISPLAY_NAME } from "../lib/displayName.js";
+import { isCreationRestrictionUnavailable } from "../lib/creationRestrictions.js";
 
 const PAGE_SIZE = 50;
 const buttonClass = "btn btn-sm";
@@ -12,7 +13,7 @@ export default function AdminUsers({ currentUserId, linkedUserId, isAdmin, roleC
   const [page, setPage] = useState(linkedUserId ? null : 0);
   const [listVersion, setListVersion] = useState(0);
   const [result, setResult] = useState(null);
-  const [savingUserId, setSavingUserId] = useState(null);
+  const [savingChange, setSavingChange] = useState(null);
   const [feedback, setFeedback] = useState(null);
   const linkedUserRef = useRef(null);
 
@@ -22,6 +23,25 @@ export default function AdminUsers({ currentUserId, linkedUserId, isAdmin, roleC
     if (!isAdmin) return;
 
     const controller = new AbortController();
+    const { signal } = controller;
+
+    async function showPage({ pageNumber, data, error, linkMessage }) {
+      let restrictedUserIds = null;
+      let restrictionError = null;
+      if (!error && data?.length) {
+        const { data: restrictions, error: loadError } = await supabase
+          .from("user_creation_restrictions")
+          .select("user_id")
+          .in("user_id", data.slice(0, PAGE_SIZE).map((user) => user.user_id))
+          .abortSignal(signal);
+        restrictionError = loadError;
+        if (!loadError) restrictedUserIds = new Set(restrictions.map((restriction) => restriction.user_id));
+      }
+      if (!signal.aborted) {
+        setResult({ page, pageNumber, listVersion, data, error, linkMessage, restrictedUserIds, restrictionError });
+      }
+    }
+
     async function loadUsers() {
       const linkedPage = page === null
         ? await supabase.rpc("admin_list_users_at_user", {
@@ -36,7 +56,7 @@ export default function AdminUsers({ currentUserId, linkedUserId, isAdmin, roleC
       if (linkedPage?.data?.length) {
         const { data } = linkedPage;
         pageNumber = data[0].page_number;
-        setResult({ page, pageNumber, listVersion, data, error: null });
+        await showPage({ pageNumber, data, error: null });
         return;
       }
 
@@ -63,7 +83,7 @@ export default function AdminUsers({ currentUserId, linkedUserId, isAdmin, roleC
 
       if (controller.signal.aborted) return;
       if (error?.code === "42501") refreshRole();
-      setResult({ page, pageNumber, listVersion, data, error, linkMessage });
+      await showPage({ pageNumber, data, error, linkMessage });
     }
 
     loadUsers();
@@ -76,13 +96,14 @@ export default function AdminUsers({ currentUserId, linkedUserId, isAdmin, roleC
   }
 
   async function changeAdminRole(user) {
+    if (savingChange) return;
     const makeAdmin = !user.is_admin;
     const action = makeAdmin ? "付与" : "解除";
     const account = user.email || user.user_id;
     if (!window.confirm(`${account} の管理者権限を${action}しますか？`)) return;
 
     setFeedback(null);
-    setSavingUserId(user.user_id);
+    setSavingChange({ userId: user.user_id, kind: "role" });
     // 変更先と変更後の状態を指定する。操作した人は Supabase がログイン情報から確認する。
     const { error } = await supabase.rpc("admin_set_map_admin", {
       target_user_id: user.user_id,
@@ -91,6 +112,8 @@ export default function AdminUsers({ currentUserId, linkedUserId, isAdmin, roleC
 
     if (error?.code === "23514" && error.message === "last_map_admin") {
       setFeedback({ error: "最後の管理者の権限は解除できません。" });
+    } else if (error?.code === "23514" && error.message === "cannot_promote_creation_restricted_user") {
+      setFeedback({ error: "先にこのユーザーの作成制限を解除してください。" });
     } else if (error) {
       setFeedback({ error: "権限変更の結果を確認できませんでした。最新の一覧を確認してください。" });
     } else {
@@ -100,7 +123,44 @@ export default function AdminUsers({ currentUserId, linkedUserId, isAdmin, roleC
     // 通信エラーでも保存済みの場合があるので、一覧は Supabase から読み直す。
     reloadUsers();
     if (user.user_id === currentUserId || error?.code === "42501") refreshRole();
-    setSavingUserId(null);
+    setSavingChange(null);
+  }
+
+  async function changeCreationRestriction(user, currentlyRestricted) {
+    if (savingChange || user.is_admin) return;
+    const restrict = !currentlyRestricted;
+    const account = user.email || user.user_id;
+    const question = restrict
+      ? `${account} のマップ・ピン・コメント・フォルダの新規作成を制限しますか？`
+      : `${account} の作成制限を解除しますか？`;
+    if (!window.confirm(question)) return;
+
+    setFeedback(null);
+    setSavingChange({ userId: user.user_id, kind: "restriction" });
+    try {
+      const { error } = await supabase.rpc("admin_set_creation_restriction", {
+        target_user_id: user.user_id,
+        restrict_creation: restrict,
+      });
+
+      if (error?.code === "42501") refreshRole();
+      if (error?.message === "creation_restriction_target_is_admin") {
+        setFeedback({ error: "管理者には作成制限を設定できません。" });
+      } else if (error?.code === "P0002") {
+        setFeedback({ error: "対象のユーザーが見つかりませんでした。" });
+      } else if (isCreationRestrictionUnavailable(error)) {
+        setFeedback({ error: "作成制限の設定は現在利用できません。" });
+      } else if (error) {
+        setFeedback({ error: "作成制限の変更結果を確認できませんでした。最新の一覧を確認してください。" });
+      } else {
+        setFeedback({ message: restrict ? `${account} の作成を制限しました。` : `${account} の作成制限を解除しました。` });
+      }
+    } catch {
+      setFeedback({ error: "作成制限の変更結果を確認できませんでした。最新の一覧を確認してください。" });
+    } finally {
+      reloadUsers();
+      setSavingChange(null);
+    }
   }
 
   const loading = result?.page !== page || result?.listVersion !== listVersion;
@@ -108,7 +168,7 @@ export default function AdminUsers({ currentUserId, linkedUserId, isAdmin, roleC
   const users = loading ? [] : result.data?.slice(0, PAGE_SIZE) ?? [];
   const hasNextPage = !loading && result.data?.length > PAGE_SIZE;
   const hasLinkedUser = Boolean(linkedUserId && users.some((user) => user.user_id === linkedUserId));
-  const saving = savingUserId !== null;
+  const saving = savingChange !== null;
   // 画面では管理者 → 一般ユーザーの順に，見出しを付けて分けて並べる
   const userGroups = [
     { label: "管理者", headingId: "admin-users-admins", users: users.filter((user) => user.is_admin) },
@@ -138,6 +198,18 @@ export default function AdminUsers({ currentUserId, linkedUserId, isAdmin, roleC
             {feedback.message}
           </p>
         )}
+        {!loading && result.restrictionError && (
+          <p role="status" className="mb-4 text-sm text-sub">
+            {isCreationRestrictionUnavailable(result.restrictionError)
+              ? "作成制限の設定は現在利用できません。"
+              : "作成制限の状態を取得できませんでした。"}
+            {!isCreationRestrictionUnavailable(result.restrictionError) && (
+              <button type="button" className={`${buttonClass} ml-2`} onClick={reloadUsers}>
+                再読み込み
+              </button>
+            )}
+          </p>
+        )}
         {loading ? (
           <Loading />
         ) : result.error ? (
@@ -165,6 +237,8 @@ export default function AdminUsers({ currentUserId, linkedUserId, isAdmin, roleC
                     {group.users.map((user) => {
                       const actionLabel = user.is_admin ? "管理者を解除" : "管理者にする";
                       const isLinkedUser = user.user_id === linkedUserId;
+                      const restricted = result.restrictedUserIds?.has(user.user_id) ?? false;
+                      const restrictionLabel = restricted ? "作成制限を解除" : "作成を制限";
                       return (
                         // 他の管理ページと同じく，1件ごとに白い枠で区切る．
                         // ただしユーザーには「開く先」が無く，押せるのは権限を変えるボタンだけなので，
@@ -181,6 +255,7 @@ export default function AdminUsers({ currentUserId, linkedUserId, isAdmin, roleC
                               <span className="font-medium">{user.display_name ?? DEFAULT_DISPLAY_NAME}</span>
                               {user.user_id === currentUserId && <span className="ml-2 text-xs text-slate-500">自分</span>}
                               {isLinkedUser && <span className="ml-2 text-xs text-accent-strong">選択中のユーザー</span>}
+                              {restricted && <span className="ml-2 rounded-full bg-accent-soft px-2 py-1 text-xs text-accent-strong">作成制限中</span>}
                             </p>
                             <dl className="mt-2 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-sm">
                               <dt className="text-sub">メールアドレス</dt>
@@ -195,15 +270,31 @@ export default function AdminUsers({ currentUserId, linkedUserId, isAdmin, roleC
                               </dd>
                             </dl>
                           </div>
-                          <button
-                            type="button"
-                            className={buttonClass}
-                            aria-label={`${user.email || user.user_id} を${user.is_admin ? "一般ユーザーにする" : "管理者にする"}`}
-                            disabled={saving}
-                            onClick={() => changeAdminRole(user)}
-                          >
-                            {savingUserId === user.user_id ? "保存中…" : actionLabel}
-                          </button>
+                          <div className="flex flex-wrap gap-2">
+                            {!user.is_admin && result.restrictedUserIds && (
+                              <button
+                                type="button"
+                                className={buttonClass}
+                                aria-label={`${user.email || user.user_id} の${restrictionLabel}`}
+                                disabled={saving}
+                                onClick={() => changeCreationRestriction(user, restricted)}
+                              >
+                                {savingChange?.userId === user.user_id && savingChange.kind === "restriction"
+                                  ? "保存中…" : restrictionLabel}
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              className={buttonClass}
+                              aria-label={`${user.email || user.user_id} を${user.is_admin ? "一般ユーザーにする" : "管理者にする"}`}
+                              disabled={saving || restricted}
+                              title={restricted ? "先に作成制限を解除してください" : undefined}
+                              onClick={() => changeAdminRole(user)}
+                            >
+                              {savingChange?.userId === user.user_id && savingChange.kind === "role"
+                                ? "保存中…" : actionLabel}
+                            </button>
+                          </div>
                         </li>
                       );
                     })}

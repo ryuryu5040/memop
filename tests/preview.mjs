@@ -35,9 +35,13 @@ await db.exec(`
     add column content text default '', add column pin_type text default 'restaurant',
     add column kind text default 'pin', add column link_map_id uuid, add column tabelog_url text,
     add column creator_username text;
-  create table public.folders (id uuid primary key, name text, user_id uuid, parent_folder_id uuid);
+  create table public.folders (id uuid primary key default gen_random_uuid(), name text, user_id uuid, parent_folder_id uuid);
   create table public.saved_folders (folder_id uuid, user_id uuid);
+  alter table public.folders enable row level security;
+  create policy folders_read on public.folders for select to anon, authenticated using (true);
+  create policy folders_insert on public.folders for insert to authenticated with check (user_id = (select auth.uid()));
   grant select on public.folders to anon, authenticated;
+  grant insert on public.folders to authenticated;
   grant select on public.saved_folders to authenticated;
 `);
 await db.query("insert into auth.users(id,email,is_admin) values ($1,$2,false),($3,$4,false),($5,$6,true)",
@@ -103,6 +107,7 @@ await db.query("update public.maps set rating_enabled=true where id in ($1,$2)",
 await db.query("insert into public.pin_ratings(pin_id,user_id,rating) select id,$1,4.5 from public.pins where map_id in ($2,$3) and title in ('駅前のラーメン屋','豊洲駅')",[owner,mapA,tileMap]);
 await db.exec(await load("../supabase/migrations/20261129072449_user_display_names.sql"));
 await db.exec(await load("../supabase/migrations/20261129073903_admin_user_display_names.sql"));
+await db.exec(await load("../supabase/migrations/20261129074753_user_creation_restrictions.sql"));
 await db.query("insert into public.user_display_names(user_id, display_name) values ($1, 'サンプル管理者')", [admin]);
 
 // ポートは環境変数で変えられる（すでに別の確認用サーバーが動いているときに使う）．
@@ -128,7 +133,7 @@ function getUserId(req) {
   catch { return null; }
 }
 function user(id) { return {id,aud:"authenticated",email:demoEmails[id],app_metadata:{provider:"email"},user_metadata:{},created_at:new Date().toISOString()}; }
-const tables=new Set(["maps","pins","pin_comments","saved_maps","folders","saved_folders","pin_ratings","user_display_names"]);
+const tables=new Set(["maps","pins","pin_comments","saved_maps","folders","saved_folders","pin_ratings","user_display_names","user_creation_restrictions"]);
 const ident=(value)=>{if(!/^[a-z_]+$/.test(value))throw Error("invalid column");return '"'+value+'"';};
 
 const api=http.createServer(async (req,res)=>{
@@ -164,6 +169,10 @@ const api=http.createServer(async (req,res)=>{
           "select * from public.admin_list_users($1,$2)", [data.page_offset,data.page_limit])).rows;
         if(name==="admin_list_users_at_user")return (await tx.query(
           "select * from public.admin_list_users_at_user($1,$2)", [data.target_user_id,data.page_size])).rows;
+        if(name==="admin_set_creation_restriction") {
+          await tx.query("select public.admin_set_creation_restriction($1,$2)", [data.target_user_id,data.restrict_creation]);
+          return null;
+        }
         if(name==="accept_map_share_link")return (await tx.query("select public.accept_map_share_link($1,$2) value",[data.target_map_id,data.share_token])).rows[0].value;
         if(name==="get_map_share_token")return (await tx.query("select public.get_map_share_token($1) value",[data.target_map_id])).rows[0].value;
         return [];

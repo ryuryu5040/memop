@@ -5,6 +5,7 @@ import { renderTextWithLinks } from "../lib/linkify";
 import { supabase } from "../lib/supabase";
 import { DEFAULT_DISPLAY_NAME, getGithubUsername } from "../lib/displayName";
 import { useCommentDisplayNames } from "../lib/userDisplayNames.js";
+import { CREATION_RESTRICTED_MESSAGE, isCreationRestrictedError } from "../lib/creationRestrictions.js";
 import { canManageContent } from "../lib/mapAccess";
 import { ADMIN_COMMENT_DELETE_UNAVAILABLE_MESSAGE, deleteCommentAsAdmin } from "../lib/pinComments";
 import CommentEditor from "./CommentEditor.jsx";
@@ -352,7 +353,9 @@ export function PinPanel({
 
       if (insertErr) {
         console.error("コメントの送信に失敗", insertErr);
-        setCommentError("コメントの送信に失敗しました．");
+        setCommentError(isCreationRestrictedError(insertErr)
+          ? CREATION_RESTRICTED_MESSAGE
+          : "コメントの送信に失敗しました．");
       } else {
         // 自分の投稿は変更通知を待たずに表示する。
         setComments((previous) => previous.some((comment) => comment.id === createdComment.id)

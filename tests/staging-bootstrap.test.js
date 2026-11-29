@@ -150,6 +150,74 @@ test("空DBの初期化SQLが完走し、公開・共有・管理者の権限を
       await assert.rejects(db.query("select * from public.admin_list_users_at_user($1, 51)", [owner]), { code: "22023" });
       await db.exec("reset role");
     });
+
+    await t.test("作成制限の設定・解除を管理者に限定し、4種類の作成をDBで止める", async () => {
+      await db.exec(await readFile(new URL("../supabase/migrations/20261129074753_user_creation_restrictions.sql", import.meta.url), "utf8"));
+      const setActor = (id) => db.query("select set_config('request.jwt.claim.sub', $1, false)", [id]);
+      const setRestriction = (id, restricted) => db.query("select public.admin_set_creation_restriction($1, $2)", [id, restricted]);
+
+      await db.exec("set role authenticated");
+      await setActor(owner);
+      const { rows: [oldPin] } = await db.query(
+        "insert into public.pins(map_id, user_id, title, x, y) values ($1, $2, '既存のピン', .5, .5) returning id",
+        [publicMap, owner],
+      );
+      const { rows: [oldFolder] } = await db.query(
+        "insert into public.folders(user_id, name) values ($1, '既存のフォルダ') returning id", [owner],
+      );
+      await db.query("insert into public.pin_comments(pin_id, user_id, content) values ($1, $2, '既存コメント')", [oldPin.id, owner]);
+      await assert.rejects(setRestriction(visitor, true), /map_admin_required/);
+      await assert.rejects(db.query("delete from public.user_creation_restrictions where user_id = $1", [owner]), { code: "42501" });
+
+      await setActor(admin);
+      await assert.rejects(setRestriction(admin, true), /creation_restriction_target_is_admin/);
+      await setRestriction(owner, true);
+      await setRestriction(owner, true);
+      assert.deepEqual((await db.query("select user_id from public.user_creation_restrictions")).rows, [{ user_id: owner }]);
+      await assert.rejects(db.query("select public.admin_set_map_admin($1, true)", [owner]), /cannot_promote_creation_restricted_user/);
+      await db.query("insert into public.folders(user_id, name) values ($1, '管理者フォルダ')", [admin]);
+
+      await setActor(visitor);
+      assert.deepEqual((await db.query("select user_id from public.user_creation_restrictions")).rows, []);
+      await db.query("insert into public.folders(user_id, name) values ($1, '別の利用者のフォルダ')", [visitor]);
+      await setActor(owner);
+      assert.deepEqual((await db.query("select user_id from public.user_creation_restrictions")).rows, [{ user_id: owner }]);
+      await assert.rejects(setRestriction(owner, false), /map_admin_required/);
+      const createRequests = [
+        ["insert into public.maps(user_id, title, image_url, visibility) values ($1, '新しいマップ', 'new.png', 'public')", [owner]],
+        ["insert into public.pins(map_id, user_id, title, x, y) values ($1, $2, '新しいピン', .5, .5)", [publicMap, owner]],
+        ["insert into public.pin_comments(pin_id, user_id, content) values ($1, $2, '新しいコメント')", [oldPin.id, owner]],
+        ["insert into public.folders(user_id, name) values ($1, '新しいフォルダ')", [owner]],
+      ];
+      for (const [query, params] of createRequests) {
+        await assert.rejects(db.query(query, params), { code: "42501", message: "content_creation_restricted" });
+      }
+
+      assert.equal((await db.query("select id from public.maps where id = $1", [publicMap])).rows.length, 1);
+      const { rows: [updatedMap] } = await db.query(`
+        insert into public.maps(id, user_id, title, image_url, visibility)
+        select id, user_id, '既存マップを更新', image_url, visibility from public.maps where id = $1
+        on conflict (id) do update set title = excluded.title returning title
+      `, [publicMap]);
+      assert.equal(updatedMap.title, "既存マップを更新");
+      assert.equal((await db.query("update public.pins set title = '既存ピンを更新' where id = $1 returning id", [oldPin.id])).rows.length, 1);
+      assert.equal((await db.query("delete from public.folders where id = $1 returning id", [oldFolder.id])).rows.length, 1);
+      assert.equal((await db.query("select content from public.pin_comments where pin_id = $1", [oldPin.id])).rows[0].content, "既存コメント");
+
+      await setActor(admin);
+      await setRestriction(owner, false);
+      await setRestriction(owner, false);
+      await setActor(owner);
+      for (const [query, params] of createRequests) await db.query(query, params);
+      await setActor(admin);
+      await db.query("select public.admin_set_map_admin($1, true)", [owner]);
+      await assert.rejects(setRestriction(owner, true), /creation_restriction_target_is_admin/);
+
+      await db.exec("reset role; set role anon");
+      await assert.rejects(db.query("select * from public.user_creation_restrictions"), { code: "42501" });
+      await assert.rejects(setRestriction(visitor, true), { code: "42501" });
+      await db.exec("reset role");
+    });
   } finally {
     await db.close();
   }

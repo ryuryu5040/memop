@@ -2,6 +2,7 @@ import MapVisibilitySelect from "../components/MapVisibilitySelect.jsx";
 import Icon from "../components/Icon.jsx";
 import { mapVisibilityValues } from "../lib/mapVisibility.js";
 import { getMapCreationErrorMessage, isMapVisibilityMissing, MAP_VISIBILITY_NOT_READY_MESSAGE } from "../lib/mapCreationErrors.js";
+import { CREATION_RESTRICTED_MESSAGE, isCreationRestrictionUnavailable } from "../lib/creationRestrictions.js";
 import {
   DEFAULT_CENTER,
   DEFAULT_ZOOM,
@@ -245,6 +246,21 @@ export default function MapUpload() {
 
       if (userError || !user) {
         setError("マップを作成するにはログインしてください．");
+        return;
+      }
+
+      // 制限中は、マップ行の保存より先に行う画像のアップロードも始めない。
+      const { data: restriction, error: restrictionError } = await supabase
+        .from("user_creation_restrictions")
+        .select("user_id")
+        .eq("user_id", user.id)
+        .maybeSingle();
+      if (restriction) {
+        setError(CREATION_RESTRICTED_MESSAGE);
+        return;
+      }
+      if (restrictionError && !isCreationRestrictionUnavailable(restrictionError)) {
+        setError("作成できる状態か確認できませんでした。通信状況を確認して、もう一度お試しください。");
         return;
       }
 

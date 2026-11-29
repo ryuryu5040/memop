@@ -38,6 +38,7 @@ import { showToast } from "../lib/toast.js";
 import AddressPinSettingsPanel from "../components/AddressPinSettingsPanel.jsx";
 import AddressPinPlacer from "../components/AddressPinPlacer.jsx";
 import { chunkIds } from "../lib/chunkIds.js";
+import { CREATION_RESTRICTED_MESSAGE, isCreationRestrictedError } from "../lib/creationRestrictions.js";
 import {
   ADDRESS_PIN_UNAVAILABLE_MESSAGE,
   fitLandmarkTransform,
@@ -1216,7 +1217,9 @@ export default function MapDetail({ currentUser, isAdmin, profile }) {
 
       if (insertError) {
         console.error("ピンの保存に失敗", insertError);
-        setPinError(pinSaveErrorMessage(insertError, "保存"));
+        setPinError(isCreationRestrictedError(insertError)
+          ? CREATION_RESTRICTED_MESSAGE
+          : pinSaveErrorMessage(insertError, "保存"));
         return;
       }
 

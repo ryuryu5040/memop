@@ -14,6 +14,7 @@ import Icon from "../components/Icon.jsx";
 import HomeLink from "../components/HomeLink.jsx";
 import Breadcrumb from "../components/Breadcrumb.jsx";
 import { showToast } from "../lib/toast.js";
+import { CREATION_RESTRICTED_MESSAGE, isCreationRestrictedError } from "../lib/creationRestrictions.js";
 
 import { normalizeSearchText } from "../lib/searchText";
 
@@ -729,7 +730,9 @@ export default function MapList({ currentUser, authChecked, isAdmin, publicOnly 
 
       if (insertError) {
         console.error("フォルダの作成に失敗", insertError);
-        setFolderError(`作成に失敗しました．${insertError.message}`);
+        setFolderError(isCreationRestrictedError(insertError)
+          ? CREATION_RESTRICTED_MESSAGE
+          : `作成に失敗しました．${insertError.message}`);
         return;
       }
 
