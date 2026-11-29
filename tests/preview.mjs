@@ -78,6 +78,7 @@ await db.query("update public.maps set address_pin_enabled=true, address_landmar
 await db.exec(await load("../supabase/migrations/20261129000000_pin_ratings.sql"));
 await db.query("update public.maps set rating_enabled=true where id in ($1,$2)",[mapA,tileMap]);
 await db.query("insert into public.pin_ratings(pin_id,user_id,rating) select id,$1,4.5 from public.pins where map_id in ($2,$3) and title in ('駅前のラーメン屋','豊洲駅')",[owner,mapA,tileMap]);
+await db.exec(await load("../supabase/migrations/20261129072449_user_display_names.sql"));
 
 // ポートは環境変数で変えられる（すでに別の確認用サーバーが動いているときに使う）．
 const uiPort=Number(process.env.PREVIEW_UI_PORT??4179);
@@ -102,7 +103,7 @@ function getUserId(req) {
   catch { return null; }
 }
 function user(id) { return {id,aud:"authenticated",email:id===owner?"owner@example.test":"viewer@example.test",app_metadata:{provider:"email"},user_metadata:{},created_at:new Date().toISOString()}; }
-const tables=new Set(["maps","pins","pin_comments","saved_maps","folders","saved_folders","pin_ratings"]);
+const tables=new Set(["maps","pins","pin_comments","saved_maps","folders","saved_folders","pin_ratings","user_display_names"]);
 const ident=(value)=>{if(!/^[a-z_]+$/.test(value))throw Error("invalid column");return '"'+value+'"';};
 
 const api=http.createServer(async (req,res)=>{
@@ -164,6 +165,9 @@ const api=http.createServer(async (req,res)=>{
       } else if(req.method==="POST") {
         const keys=Object.keys(data);query=`insert into public.${ident(table)} (${keys.map(ident)}) values (${keys.map(k=>val(data[k]))})`;
         if(table==="saved_maps")query+=" on conflict do nothing";
+        if(table==="user_display_names"&&url.searchParams.get("on_conflict")==="user_id") {
+          query+=" on conflict (user_id) do update set display_name=excluded.display_name";
+        }
         query+=" returning *";
       } else if(req.method==="DELETE")query=`delete from public.${ident(table)}${where} returning *`;
       else if(req.method==="PATCH")query=`update public.${ident(table)} set ${Object.keys(data).map(k=>ident(k)+"="+val(data[k]))}${where} returning *`;

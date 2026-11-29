@@ -8,6 +8,7 @@ import Loading from "../components/Loading.jsx";
 import { supabase } from "../lib/supabase.js";
 import { ADMIN_COMMENT_DELETE_UNAVAILABLE_MESSAGE, deleteCommentAsAdmin } from "../lib/pinComments.js";
 import { getPinEmoji } from "../lib/pinTypes.js";
+import { useCommentDisplayNames } from "../lib/userDisplayNames.js";
 
 const PAGE_SIZE = 50;
 const pageButton = "btn btn-sm";
@@ -120,11 +121,13 @@ export default function AdminComments({ isAdmin, roleChecked, refreshRole }) {
     setFeedback({ message: "コメントを保存しました。" });
   }
 
+  const pageReady = result?.page === page && result.listVersion === listVersion;
+  const comments = pageReady ? result.data?.slice(0, PAGE_SIZE) ?? [] : [];
+  const commentDisplayNames = useCommentDisplayNames(isAdmin ? comments : []);
+
   if (!roleChecked) return <Loading />;
   if (!isAdmin) return <ErrorMessage message="管理者権限が必要です。" />;
 
-  const pageReady = result?.page === page && result.listVersion === listVersion;
-  const comments = pageReady ? result.data?.slice(0, PAGE_SIZE) ?? [] : [];
   const hasNextPage = pageReady && result.data?.length > PAGE_SIZE;
   const commentActionsDisabled = deletingCommentId !== null || editingCommentId !== null;
 
@@ -220,7 +223,7 @@ export default function AdminComments({ isAdmin, roleChecked, refreshRole }) {
                   className="relative z-10 break-all font-semibold text-accent-strong underline underline-offset-2"
                   title="ユーザー管理で投稿者を開く"
                 >
-                  {author ? `@${author}` : comment.user_id}
+                  {commentDisplayNames.get(comment.user_id) ?? (author ? `@${author}` : comment.user_id)}
                 </Link>
               ) : (
                 <span className="break-all font-semibold">{author ? `@${author}` : "投稿者不明"}</span>

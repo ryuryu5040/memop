@@ -13,8 +13,10 @@ import AdminMaps from "./pages/AdminMaps.jsx";
 import AdminFolders from "./pages/AdminFolders.jsx";
 import AdminUsers from "./pages/AdminUsers.jsx";
 import AdminComments from "./pages/AdminComments.jsx";
+import ProfileSettings from "./pages/ProfileSettings.jsx";
 import Loading from "./components/Loading.jsx";
 import { useMapAccess } from "./lib/mapAccess.js";
+import { useOwnDisplayName } from "./lib/userDisplayNames.js";
 import AuthButton from "./components/AuthButton.jsx";
 import Icon from "./components/Icon.jsx";
 import ToastHost from "./components/Toast.jsx";
@@ -43,6 +45,7 @@ export default function App() {
   const mapShareToken = searchParams.get("share");
   const linkedUserId = searchParams.get("user")?.toLowerCase() ?? null;
   const { currentUser, authChecked, roleChecked, isAdmin, refreshRole } = useMapAccess();
+  const displayNameSettings = useOwnDisplayName(currentUser?.id);
   // スマホでキーボードが出ている間，下に固定した入力欄やボタンが隠れないよう高さを合わせる
   useKeyboardViewport();
   // マップ詳細（/maps/:id）かどうか．スマホでは地図を広く見せたいので，このヘッダーを出さない．
@@ -127,7 +130,9 @@ export default function App() {
           </button>
         )}
         {/* 未ログインのトップは画面中央にログイン欄があるので，ヘッダーには重ねて出さない */}
-        {!(authChecked && !currentUser && location.pathname === "/") && <AuthButton />}
+        {!(authChecked && !currentUser && location.pathname === "/") && (
+          <AuthButton profile={displayNameSettings.profile} />
+        )}
       </header>
 
       <main className="min-h-0 min-w-0 flex-1 overflow-x-hidden">
@@ -137,12 +142,24 @@ export default function App() {
           <Route path="/folders/:folderId" element={mapList} />
           <Route path="/maps/new" element={<MapUpload />} />
           <Route
+            path="/settings/profile"
+            element={(
+              <ProfileSettings
+                key={currentUser?.id}
+                currentUser={currentUser}
+                authChecked={authChecked}
+                displayNameSettings={displayNameSettings}
+              />
+            )}
+          />
+          <Route
             path="/maps/:id"
             element={authChecked ? (
               <MapDetail
                 key={JSON.stringify([accessKey, location.pathname, linkedPinId, mapShareToken])}
                 currentUser={currentUser}
                 isAdmin={isAdmin}
+                profile={displayNameSettings.profile}
               />
             ) : <Loading />}
           />

@@ -4,6 +4,7 @@ import { PIN_CATEGORIES, formatPinCategory, getPinCategory, getPinSubcategory } 
 import { renderTextWithLinks } from "../lib/linkify";
 import { supabase } from "../lib/supabase";
 import { getGithubUsername } from "../lib/displayName";
+import { useCommentDisplayNames } from "../lib/userDisplayNames.js";
 import { canManageContent } from "../lib/mapAccess";
 import { ADMIN_COMMENT_DELETE_UNAVAILABLE_MESSAGE, deleteCommentAsAdmin } from "../lib/pinComments";
 import CommentEditor from "./CommentEditor.jsx";
@@ -96,6 +97,7 @@ export function PinPanel({
 
   // コメント機能用のState
   const [comments, setComments] = useState([]);
+  const commentDisplayNames = useCommentDisplayNames(comments);
   const [newComment, setNewComment] = useState("");
   const [loadingComments, setLoadingComments] = useState(true);
   const [submittingComment, setSubmittingComment] = useState(false);
@@ -1025,9 +1027,9 @@ export function PinPanel({
                       >
                         <div className="flex items-baseline gap-2 text-xs text-faint">
                           <span className="min-w-0 truncate font-bold text-sub">
-                            {comment.creator_username
+                            {commentDisplayNames.get(comment.user_id) ?? (comment.creator_username
                               ? `@${comment.creator_username.replace(/^@/, "")}`
-                              : "名無し"}
+                              : "名無し")}
                           </span>
                           <time dateTime={comment.created_at} className="shrink-0">
                             {new Date(comment.created_at).toLocaleString(

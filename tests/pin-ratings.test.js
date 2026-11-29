@@ -2,9 +2,9 @@ import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { PGlite } from "@electric-sql/pglite";
+import { chunkIds } from "../src/lib/chunkIds.js";
 import {
   canRatePin,
-  chunkIds,
   mergePinUpdate,
   saveMyRating,
   formatRatingAverage,

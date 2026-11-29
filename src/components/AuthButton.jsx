@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { Link } from "react-router-dom";
 import { supabase } from "../lib/supabase.js";
 import { getGithubUsername } from "../lib/displayName.js";
 import Icon from "./Icon.jsx";
@@ -9,7 +10,7 @@ import { showToast } from "../lib/toast.js";
 // Resend との連携が済むまで一時的に隠す（#32）．再開するときは true にする．
 const SHOW_EMAIL_LOGIN = false;
 
-export default function AuthButton({ centered = false }) {
+export default function AuthButton({ centered = false, profile }) {
   // ログインに使うメールアドレスを保持する
   const [email, setEmail] = useState("");
 
@@ -158,22 +159,30 @@ export default function AuthButton({ centered = false }) {
   if (session) {
     const githubUsername = getGithubUsername(session.user);
 
-    const displayName = githubUsername
+    const customName = profile?.userId === session.user.id ? profile.displayName : null;
+    const fallbackName = githubUsername
       ? `@${githubUsername}`
       : session.user.email ?? "ログイン中";
+    const displayName = customName ?? fallbackName;
 
     return (
       <div ref={rootRef} className="relative flex min-w-0 shrink-0 items-center gap-1">
         {/* 広い画面では名前とログアウトをそのまま並べる */}
-        <span className="hidden max-w-48 truncate text-sm text-sub sm:inline">
-          {displayName}
-        </span>
+        <Link
+          to="/settings/profile"
+          aria-label={`ユーザー名を設定（${displayName}）`}
+          title="ユーザー名を設定"
+          className="hidden max-w-48 items-center gap-1 rounded-lg px-2 py-2 text-sm text-sub hover:bg-ink/5 hover:text-ink sm:inline-flex"
+        >
+          <span className="truncate">{displayName}</span>
+          <Icon name="edit" />
+        </Link>
 
         <button type="button" onClick={handleLogout} className="btn btn-quiet hidden sm:inline-flex">
           ログアウト
         </button>
 
-        {/* スマホでは幅が足りないので，アイコンを押したときだけ名前とログアウトを出す */}
+        {/* スマホでは、アイコンを押したときにアカウント操作を表示する。 */}
         <button
           type="button"
           onClick={() => setOpen((current) => !current)}
@@ -194,6 +203,14 @@ export default function AuthButton({ centered = false }) {
             <p className="truncate border-b border-line px-3 py-2 text-xs text-sub">
               {displayName}
             </p>
+            <Link
+              to="/settings/profile"
+              role="menuitem"
+              onClick={() => setOpen(false)}
+              className="mt-1 flex min-h-11 items-center rounded-lg px-3 text-sm text-ink hover:bg-ink/5"
+            >
+              ユーザー名を設定
+            </Link>
             <button
               type="button"
               role="menuitem"
