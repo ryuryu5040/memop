@@ -7,6 +7,7 @@
  * 保存できる値は supabase/migrations/20261130000000_pin_price_tags.sql の check 制約と同じにする．
  * value は DB に保存する値なので，一度使い始めたら変えない（表示名の label は変えてよい）．
  */
+import { formatPinCategory } from "./pinCategories.js";
 export const PRICE_RANGES = [
   { value: "under_1000", label: "〜1,000円" },
   { value: "1000_3000", label: "1,000〜3,000円" },
@@ -30,6 +31,14 @@ const TAG_LABELS = new Map(PIN_TAGS.map((tag) => [tag.value, tag.label]));
 /** 予算を「〜1,000円」のような文字にする．未設定や一覧にない値なら null */
 export function formatPriceRange(value) {
   return PRICE_LABELS.get(value) ?? null;
+}
+
+/**
+ * ピン作成画面の「詳細情報」（カテゴリ・予算・こだわり）で選んだものを，表示用の文字の一覧にする．
+ * 折りたたんでいる間に何を選んだかを見せるのと，編集時に最初から開くかどうか（1つでもあれば開く）に使う．
+ */
+export function pinDetailLabels(pin) {
+  return [formatPinCategory(pin), formatPriceRange(pin?.price_range), ...getPinTagLabels(pin)].filter(Boolean);
 }
 
 /** タグを一覧の順にそろえ，重複や一覧にない値を取り除く */

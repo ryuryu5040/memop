@@ -11,10 +11,22 @@ import {
   matchesPriceFilter,
   matchesTagFilter,
   normalizeTags,
+  pinDetailLabels,
   visibleFilterOptions,
 } from "../src/lib/pinPriceTags.js";
 
 // ---- 計算（画面側） ----
+
+test("詳細情報（カテゴリ・予算・こだわり）で選んだものを，折りたたみ中の表示用に並べる", () => {
+  assert.deepEqual(pinDetailLabels({}), []);
+  assert.deepEqual(pinDetailLabels(null), []);
+  assert.deepEqual(
+    pinDetailLabels({ category: "food", subcategory: "ramen", price_range: "under_1000", tags: ["non_smoking", "private_room"] }),
+    ["🍽️ 食事 › ラーメン", "〜1,000円", "個室あり", "禁煙"],
+  );
+  // 一覧にない値（定義を消したなど）は出さない
+  assert.deepEqual(pinDetailLabels({ category: "unknown", price_range: "free", tags: ["unknown"] }), []);
+});
 
 test("予算を表示用の文字にする", () => {
   assert.equal(formatPriceRange("under_1000"), "〜1,000円");

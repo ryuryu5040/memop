@@ -12,7 +12,7 @@ import Icon from "./Icon.jsx";
 import { TABELOG_URL_MAX_LENGTH, isTabelogUrl, normalizeTabelogUrl } from "../lib/tabelogUrl.js";
 import { scrollBehavior } from "../lib/motion.js";
 import { formatRatingSummary } from "../lib/pinRatings.js";
-import { PIN_TAGS, PRICE_RANGES, formatPriceRange, getPinTagLabels, normalizeTags } from "../lib/pinPriceTags.js";
+import { PIN_TAGS, PRICE_RANGES, formatPriceRange, getPinTagLabels, normalizeTags, pinDetailLabels } from "../lib/pinPriceTags.js";
 import { StarRatingInput } from "./StarRating.jsx";
 
 /**
@@ -89,6 +89,10 @@ export function PinPanel({
   const [priceRange, setPriceRange] = useState(null);
   const [tags, setTags] = useState([]);
   const savedTagsKey = normalizeTags(pin?.tags).join(",");
+  // 「詳細情報」（カテゴリ・予算・こだわり）を開いているか．
+  // スマホでもさっと登録できるよう，新しいピンでは閉じておく．すでに値がある（編集）ときは開いて見せる
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  const detailLabels = pinDetailLabels({ category, subcategory, price_range: priceRange, tags });
 
   function toggleTag(value) {
     setTags((current) => normalizeTags(current.includes(value)
@@ -158,6 +162,12 @@ export function PinPanel({
     setNewRating(null);
     setPriceRange(formatPriceRange(pin?.price_range) ? pin.price_range : null);
     setTags(savedTagsKey ? savedTagsKey.split(",") : []);
+    setDetailsOpen(pinDetailLabels({
+      category: pin?.category,
+      subcategory: pin?.subcategory,
+      price_range: pin?.price_range,
+      tags: savedTagsKey ? savedTagsKey.split(",") : [],
+    }).length > 0);
     // 既存4種類に含まれない場合は自由入力として扱う
     const isCustomPinType =
       pin?.pin_type &&
@@ -466,6 +476,7 @@ export function PinPanel({
     resetCategory(pin?.category, pin?.subcategory);
     setPriceRange(formatPriceRange(pin?.price_range) ? pin.price_range : null);
     setTags(normalizeTags(pin?.tags));
+    setDetailsOpen(pinDetailLabels(pin).length > 0);
     setShowOnlyMyMaps(false);
 
     // 既存4種類に含まれない場合は自由入力として元に戻す
@@ -717,6 +728,32 @@ export function PinPanel({
                   </div>
 
                   {/*
+                    詳細情報（カテゴリ・予算・こだわり．どれも任意）．
+                    スマホでもさっとピンを登録できるよう，最初は折りたたんでおき，
+                    「詳細情報を追加」を押すと3つをまとめて開く．閉じても選んだ値は消さずに保存する．
+                  */}
+                  <div>
+                    <button
+                      type="button"
+                      onClick={() => setDetailsOpen((open) => !open)}
+                      disabled={saving}
+                      aria-expanded={detailsOpen}
+                      aria-controls="pin-details"
+                      className="flex min-h-10 w-full items-center gap-2 rounded-lg border border-line-strong bg-surface px-3 py-2 text-left text-sm font-bold text-ink hover:bg-ink/5 disabled:opacity-50 sm:min-h-9"
+                    >
+                      <Icon name={detailsOpen ? "chevronUp" : "plus"} />
+                      <span>{detailsOpen ? "詳細情報を閉じる" : "詳細情報を追加"}</span>
+                      <span className="ml-auto text-xs font-normal text-sub">カテゴリ・予算・こだわり</span>
+                    </button>
+                    {/* 閉じている間も，何を選んだかは分かるようにする */}
+                    {!detailsOpen && detailLabels.length > 0 && (
+                      <p className="mt-1.5 text-xs text-sub">選択中：{detailLabels.join("・")}</p>
+                    )}
+                  </div>
+
+                  {detailsOpen && (
+                  <div id="pin-details" className="space-y-3">
+                  {/*
                     何の場所か（任意）．アイコン（見た目の種類）とは別の項目．
                     スマホで長い一覧をスクロールさせないよう，カテゴリはチップを横に流して並べ，
                     選んだカテゴリのサブカテゴリだけを続けて出す．
@@ -827,6 +864,8 @@ export function PinPanel({
                         ))}
                       </div>
                     </div>
+                  )}
+                  </div>
                   )}
 
                   {/* 追加するときの評価（任意，#47）．評価機能がオンのマップの，ボタンではないピンだけ */}
