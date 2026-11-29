@@ -62,6 +62,13 @@ test("production plans against the verified baseline and resumes after a failed 
   assert.deepEqual(api.attempts, [...releaseNames.slice(0, 2), ...releaseNames.slice(1)]);
 });
 
+test("a feedback migration applied before release is not applied a second time", async () => {
+  const history = [{ version: "20261129123000", name: "feedback_reports_20261202000000" }];
+  const api = migrationApi(history);
+  await deploySupabaseMigrations({ ref: production, token: "test", baseline: visibilityVersion, request: api.request });
+  assert.deepEqual(api.attempts, releaseNames.filter((name) => name !== "memop_20261202000000_feedback_reports"));
+});
+
 test("missing baseline, feature branches, and stale commits cannot write to the DB", async () => {
   const api = migrationApi([{ version: firstReleaseVersion }]);
   const options = { ref: production, token: "test", request: api.request };

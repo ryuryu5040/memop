@@ -13,11 +13,14 @@ import AdminMaps from "./pages/AdminMaps.jsx";
 import AdminFolders from "./pages/AdminFolders.jsx";
 import AdminUsers from "./pages/AdminUsers.jsx";
 import AdminComments from "./pages/AdminComments.jsx";
+import AdminFeedbackReports from "./pages/AdminFeedbackReports.jsx";
+import FeedbackReport from "./pages/FeedbackReport.jsx";
 import ProfileSettings from "./pages/ProfileSettings.jsx";
 import Loading from "./components/Loading.jsx";
 import { useMapAccess } from "./lib/mapAccess.js";
 import { useOwnDisplayName } from "./lib/userDisplayNames.js";
 import AuthButton from "./components/AuthButton.jsx";
+import HeaderMenu from "./components/HeaderMenu.jsx";
 import Icon from "./components/Icon.jsx";
 import ToastHost from "./components/Toast.jsx";
 import { showToast } from "./lib/toast.js";
@@ -96,87 +99,40 @@ export default function App() {
     navigate(newMapHref);
   }
 
-  const adminLinks = [
-    ["/admin/maps", "マップ管理"],
-    ["/admin/folders", "フォルダ管理"],
-    ["/admin/users", "ユーザー管理"],
-    ["/admin/comments", "コメント管理"],
-  ];
-
   return (
     <div className="flex h-[var(--app-height,100dvh)] w-full min-w-0 max-w-full flex-col overflow-x-hidden">
       <ToastHost />
       {/* 共通ヘッダーのメニューを各ページの見出しより手前に出す。 */}
-      <header className={`relative z-45 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 border-b border-line bg-surface px-4 py-2 sm:gap-x-3 sm:px-6 ${isMapDetail ? "max-sm:hidden" : ""}`}>
-        <div className="mr-auto flex shrink-0 items-center gap-1">
-          <Link
-            to="/"
-            className="whitespace-nowrap py-1 text-xl font-black tracking-tight text-rose-400 sm:text-2xl"
-          >
-            めもっぷ
-          </Link>
-          <Link
-            to="/how-to-use"
-            className="whitespace-nowrap rounded-lg px-1.5 py-2 text-xs text-sub hover:bg-ink/5 hover:text-ink"
-          >
-            使い方
-          </Link>
-        </div>
-
-        {/* 管理者向けの移動先．スマホでは2段目に回し，はみ出す分は横スクロールで見せる． */}
-        {isAdmin && (
-          <nav
-            aria-label="管理"
-            className="order-last -mx-1 flex basis-full gap-1 overflow-x-auto lg:order-none lg:mx-0 lg:basis-auto"
-          >
-            {adminLinks.map(([to, label]) => (
-              <Link
-                key={to}
-                to={to}
-                aria-current={location.pathname === to ? "page" : undefined}
-                className={`shrink-0 whitespace-nowrap rounded-lg px-2.5 py-2 text-sm ${location.pathname === to
-                  ? "bg-ink/5 font-bold text-ink"
-                  : "text-sub hover:bg-ink/5 hover:text-ink"
-                  }`}
-              >
-                {label}
-              </Link>
-            ))}
-          </nav>
-        )}
-
-        {/* 作成にはログインが要るので，未ログインのときはボタンを出さない */}
+      <header className={`relative z-45 flex min-w-0 items-center gap-1.5 border-b border-line bg-surface px-2 py-2 min-[320px]:px-3 sm:gap-2 sm:px-6 ${isMapDetail ? "max-sm:hidden" : ""}`}>
+        <Link to="/" className="mr-auto shrink-0 whitespace-nowrap py-1 text-xl font-black tracking-tight text-rose-400 sm:text-2xl">
+          めもっぷ
+        </Link>
         {currentUser && (
-          <button type="button" onClick={handleNewMap} className="btn btn-primary">
+          <button
+            type="button"
+            onClick={handleNewMap}
+            aria-label="新しいマップ"
+            className="btn btn-primary max-sm:px-2.5"
+          >
             <Icon name="plus" />
-            新しいマップ
+            <span className="sm:hidden">マップ</span>
+            <span className="hidden sm:inline">新しいマップ</span>
           </button>
         )}
-
-        {/* ランキングはログインしている人だけに見せる．
-            スマホの幅ではヘッダーが 2 段にならないよう，文字を隠してアイコンだけにする（読み上げ用の名前は残す） */}
-        {currentUser && (
-          <Link
-            to="/rankings"
-            aria-label="ランキング"
-            title="ランキング"
-            className="inline-flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-2 text-sm text-sub hover:bg-ink/5 hover:text-ink"
-          >
-            <Icon name="trophy" className="size-5 sm:size-4" />
-            <span className="hidden sm:inline">ランキング</span>
-          </Link>
-        )}
-
-        {/* 未ログインのトップは画面中央にログイン欄があるので，ヘッダーには重ねて出さない */}
-        {!(authChecked && !currentUser && location.pathname === "/") && (
-          <AuthButton profile={displayNameSettings.profile} />
-        )}
+        <HeaderMenu
+          key={JSON.stringify([location.key, currentUser?.id])}
+          currentUser={currentUser}
+          profile={displayNameSettings.profile}
+          isAdmin={isAdmin}
+          showLogin={authChecked && !currentUser && location.pathname !== "/"}
+        />
       </header>
 
       <main className="min-h-0 min-w-0 flex-1 overflow-x-hidden">
         <Routes>
           <Route path="/" element={mapList} />
           <Route path="/how-to-use" element={<HowToUse />} />
+          <Route path="/feedback" element={<FeedbackReport key={currentUser?.id} currentUser={currentUser} authChecked={authChecked} />} />
           <Route path="/rankings" element={<Rankings key={`rankings-${accessKey}`} currentUser={currentUser} authChecked={authChecked} />} />
           <Route path="/public-maps" element={<MapList key={`public-${accessKey}`} currentUser={currentUser} authChecked={authChecked} isAdmin={isAdmin} publicOnly />} />
           <Route path="/folders/:folderId" element={mapList} />
@@ -229,6 +185,10 @@ export default function App() {
             element={
               <AdminComments key={accessKey} isAdmin={isAdmin} roleChecked={roleChecked} refreshRole={refreshRole} />
             }
+          />
+          <Route
+            path="/admin/feedback-reports"
+            element={<AdminFeedbackReports key={accessKey} isAdmin={isAdmin} roleChecked={roleChecked} />}
           />
           {/* issue #28 用のテストページ追加 */}
           <Route path="/test" element={<TestMapView />} />

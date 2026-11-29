@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { supabase } from "../lib/supabase.js";
 import { DEFAULT_DISPLAY_NAME } from "../lib/displayName.js";
 import Icon from "./Icon.jsx";
-import { showToast } from "../lib/toast.js";
+import LogoutButton from "./LogoutButton.jsx";
 
 // メールアドレスでのログイン（ログイン用リンクの送信）を表示するかどうか．
 // Supabase 標準のメール送信は上限が厳しく，チームメンバーにしか届かないため，
@@ -145,16 +145,6 @@ export default function AuthButton({ centered = false, profile }) {
     }
   }
 
-  // ログアウトする
-  async function handleLogout() {
-    const { error } = await supabase.auth.signOut();
-
-    if (error) {
-      showToast("ログアウトできませんでした。もう一度お試しください。", { tone: "error" });
-      console.error(error);
-    }
-  }
-
   // ログイン済みの場合
   if (session) {
     const customName = profile?.userId === session.user.id ? profile.displayName : null;
@@ -173,9 +163,7 @@ export default function AuthButton({ centered = false, profile }) {
           <Icon name="edit" />
         </Link>
 
-        <button type="button" onClick={handleLogout} className="btn btn-quiet hidden sm:inline-flex">
-          ログアウト
-        </button>
+        <LogoutButton className="btn btn-quiet hidden sm:inline-flex" />
 
         {/* スマホでは、アイコンを押したときにアカウント操作を表示する。 */}
         <button
@@ -206,14 +194,10 @@ export default function AuthButton({ centered = false, profile }) {
             >
               ユーザー名を設定
             </Link>
-            <button
-              type="button"
+            <LogoutButton
               role="menuitem"
-              onClick={handleLogout}
-              className="mt-1 flex min-h-11 w-full items-center rounded-lg px-3 text-left text-sm text-ink hover:bg-ink/5"
-            >
-              ログアウト
-            </button>
+              className="mt-1 flex min-h-11 w-full items-center rounded-lg px-3 text-left text-sm text-ink hover:bg-ink/5 disabled:opacity-50"
+            />
           </div>
         )}
       </div>
