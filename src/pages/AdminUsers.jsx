@@ -175,13 +175,24 @@ export default function AdminUsers({ currentUserId, linkedUserId, isAdmin, roleC
                           className={`flex flex-wrap items-center justify-between gap-3 rounded-lg border px-4 py-3 ${isLinkedUser ? "border-accent bg-accent-soft ring-2 ring-inset ring-accent" : "border-line bg-surface"}`}
                         >
                           <div className="w-full min-w-0 sm:w-auto sm:flex-1">
-                            <p className="break-all font-medium text-slate-800">
-                              {user.github_username || "GitHub ユーザー名なし"}
+                            <p className="break-all text-slate-800">
+                              <span className="mr-2 text-sm text-sub">ユーザー名</span>
+                              <span className="font-medium">{user.display_name || "未設定"}</span>
                               {user.user_id === currentUserId && <span className="ml-2 text-xs text-slate-500">自分</span>}
                               {isLinkedUser && <span className="ml-2 text-xs text-accent-strong">選択中のユーザー</span>}
                             </p>
-                            <p className="break-all text-sm text-slate-600">{user.email || "メールアドレス未登録"}</p>
-                            <p className="break-all text-xs text-slate-500">{user.user_id}</p>
+                            <dl className="mt-2 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-sm">
+                              <dt className="text-sub">メールアドレス</dt>
+                              <dd className="break-all text-ink">{user.email || "未登録"}</dd>
+                              <dt className="text-sub">ユーザーID</dt>
+                              <dd className="break-all font-mono text-xs text-ink">{user.user_id}</dd>
+                              <dt className="text-sub">連携アカウント</dt>
+                              <dd className="space-y-1 break-all text-ink">
+                                {user.github_username && <p>GitHub ユーザー名　@{user.github_username}</p>}
+                                {user.google_display_name && <p>Google アカウント名　{user.google_display_name}</p>}
+                                {!user.github_username && !user.google_display_name && <p>表示名なし</p>}
+                              </dd>
+                            </dl>
                           </div>
                           <button
                             type="button"

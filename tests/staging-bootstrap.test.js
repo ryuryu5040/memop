@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { PGlite } from "@electric-sql/pglite";
 
-test("空DBの初期化SQLが完走し、公開・共有・管理者の権限を適用する", async () => {
+test("空DBの初期化SQLが完走し、公開・共有・管理者の権限を適用する", async (t) => {
   const db = new PGlite();
   try {
     // Supabaseが提供する領域だけを代用し、アプリ構造は初期化SQLそのものから作る。
@@ -105,6 +105,51 @@ test("空DBの初期化SQLが完走し、公開・共有・管理者の権限を
     await assert.rejects(db.exec(bootstrap), /空のプロジェクト/);
     await db.exec("ROLLBACK");
     assert.equal(await count("SELECT count(*) FROM public.maps"), 3);
+
+    await t.test("ユーザー情報の追加列を管理者だけが両方の一覧で取得できる", async () => {
+      for (const migration of [
+        "20261129072449_user_display_names.sql",
+        "20261129073903_admin_user_display_names.sql",
+      ]) {
+        await db.exec(await readFile(new URL(`../supabase/migrations/${migration}`, import.meta.url), "utf8"));
+      }
+      await db.query("insert into public.user_display_names(user_id, display_name) values ($1, 'めもっぷの名前')", [owner]);
+      await db.query(`
+        insert into auth.identities(user_id, provider, identity_data)
+        values
+          ($1, 'github', '{"user_name":"sample-github"}'::jsonb),
+          ($1, 'google', '{"name":"Sample Google"}'::jsonb),
+          ($2, 'google', '{"name":" ","full_name":"Google Only"}'::jsonb)
+      `, [owner, visitor]);
+
+      await db.exec("set role anon");
+      await assert.rejects(db.query("select * from public.admin_list_users(0, 51)"), { code: "42501" });
+      await assert.rejects(db.query("select * from public.admin_list_users_at_user($1, 50)", [owner]), { code: "42501" });
+
+      await db.exec("reset role; set role authenticated");
+      await db.query("select set_config('request.jwt.claim.sub', $1, false)", [visitor]);
+      await assert.rejects(db.query("select * from public.admin_list_users(0, 51)"), /map_admin_required/);
+      await assert.rejects(db.query("select * from public.admin_list_users_at_user($1, 50)", [owner]), /map_admin_required/);
+
+      await db.query("select set_config('request.jwt.claim.sub', $1, false)", [admin]);
+      const { rows } = await db.query("select * from public.admin_list_users(0, 51)");
+      assert.deepEqual(rows.find((row) => row.user_id === owner), {
+        user_id: owner,
+        email: "owner@example.invalid",
+        is_admin: false,
+        github_username: "sample-github",
+        display_name: "めもっぷの名前",
+        google_display_name: "Sample Google",
+      });
+      assert.equal(rows.find((row) => row.user_id === visitor).google_display_name, "Google Only");
+      assert.equal(rows.find((row) => row.user_id === admin).google_display_name, null);
+      assert.equal(rows.find((row) => row.user_id === visitor).display_name, null);
+      const { rows: linkedRows } = await db.query("select * from public.admin_list_users_at_user($1, 1)", [visitor]);
+      assert.deepEqual(linkedRows, rows.slice(1, 3).map((row) => ({ page_number: 1, ...row })));
+      await assert.rejects(db.query("select * from public.admin_list_users(0, 52)"), { code: "22023" });
+      await assert.rejects(db.query("select * from public.admin_list_users_at_user($1, 51)", [owner]), { code: "22023" });
+      await db.exec("reset role");
+    });
   } finally {
     await db.close();
   }
