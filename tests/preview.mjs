@@ -1,5 +1,6 @@
 // npm run test:preview。架空データだけでUIを確認するローカル専用サーバー。
 import http from "node:http";
+import os from "node:os";
 import { readFile } from "node:fs/promises";
 import { PGlite } from "@electric-sql/pglite";
 import { createServer } from "vite";
@@ -27,13 +28,64 @@ await db.query("insert into auth.users(id) values ($1),($2)",[owner,viewer]);
 await db.exec(await load("../docs/sql/20261124082657_map_share_scope_prepare.sql"));
 await db.exec("update private.map_share_settings set enforced=true");
 await db.exec(await load("../supabase/migrations/20261124085317_public_map_visibility.sql"));
+await db.exec(await load("../supabase/migrations/20261126000000_pin_categories.sql"));
+// 画面からピンの編集を試せるよう，作成者は自分のピンを更新できるようにする（本番と同じ考え方）．
+await db.exec(`
+  create policy pins_update on public.pins for update to authenticated
+    using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()));
+`);
 const image="data:image/svg+xml,"+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="900" height="600"><rect width="900" height="600" fill="#e4f0e9"/><path d="M0 300H900M450 0V600" stroke="white" stroke-width="50"/><text x="40" y="70" font-size="32" fill="#486958">動作確認用マップ</text></svg>');
 for (const [id,userId,title,visibility] of [[mapA,owner,"豊洲ランチ","public"],[mapB,owner,"カフェめぐり","public"],[ownMap,viewer,"自分のマップ","private"],[unlisted,owner,"URL限定マップ","unlisted"]]) {
   await db.query("insert into public.maps(id,user_id,title,description,image_url,visibility) values ($1,$2,$3,'ローカルの架空データです',$4,$5)",[id,userId,title,image,visibility]);
 }
 await db.query("insert into public.pins(map_id,user_id,title,kind,link_map_id) values ($1,$2,'カフェへ移動','button',$3)",[mapA,owner,mapB]);
+// カテゴリの絞り込みを試せるよう，カテゴリ付き・なしのピンを置く．
+for (const [title,x,y,pinType,category,subcategory] of [
+  ["駅前のラーメン屋",.2,.3,"recommend","food","ramen"],
+  ["角のカフェ",.35,.65,"default","food","cafe"],
+  ["中央公園",.7,.25,"photo","nature","park"],
+  ["コンビニ",.8,.7,"default","shopping",null],
+  ["カテゴリなしのメモ",.55,.5,"caution",null,null],
+]) {
+  await db.query("insert into public.pins(map_id,user_id,title,x,y,pin_type,category,subcategory) values ($1,$2,$3,$4,$5,$6,$7,$8)",[mapA,owner,title,x,y,pinType,category,subcategory]);
+}
 
-const uiOrigin="http://127.0.0.1:4179";
+// 地図のマップ（国土地理院の地図）．地図の画像はインターネットから読み込む．
+await db.exec(await load("../supabase/migrations/20261127000000_tile_maps.sql"));
+const tileMap = "10000000-0000-4000-8000-000000000005";
+await db.query("insert into public.maps(id,user_id,title,description,visibility,map_type,center_lat,center_lng,zoom) values ($1,$2,'豊洲さんぽ（地図）','ローカルの架空データです','public','tile',35.6547,139.7959,16)",[tileMap,owner]);
+for (const [title,lat,lng,pinType,category,subcategory] of [
+  ["豊洲駅",35.6549,139.7963,"default","transport","station_bus_stop"],
+  ["ぐるり公園",35.6493,139.7887,"photo","nature","park"],
+  ["ここは工事中",35.6588,139.7925,"caution",null,null],
+]) {
+  await db.query("insert into public.pins(map_id,user_id,title,x,y,lat,lng,pin_type,category,subcategory) values ($1,$2,$3,null,null,$4,$5,$6,$7,$8)",[tileMap,owner,title,lat,lng,pinType,category,subcategory]);
+}
+
+// 住所からピンを置く（#25）．「豊洲ランチ」の画像を，豊洲駅のまわり（北が上）の地図に見立てて目印を登録し，有効にしておく．
+// 画像の左上が (35.6600, 139.7880)，右下が (35.6480, 139.8040) のつもり．
+// 「カフェめぐり」は目印なしのまま．設定パネルから目印の登録を試せる．
+await db.exec(await load("../supabase/migrations/20261128000000_address_pins.sql"));
+const toImage=(lat,lng)=>({x:(lng-139.7880)/0.016,y:(35.6600-lat)/0.012});
+await db.query("update public.maps set address_pin_enabled=true, address_landmarks=$2::jsonb where id=$1",[mapA,JSON.stringify([
+  {...toImage(35.6588,139.7900),lat:35.6588,lng:139.7900,label:"左上の交差点"},
+  {...toImage(35.6500,139.8020),lat:35.6500,lng:139.8020,label:"右下の交差点"},
+])]);
+
+// ポートは環境変数で変えられる（すでに別の確認用サーバーが動いているときに使う）．
+const uiPort=Number(process.env.PREVIEW_UI_PORT??4179);
+const apiPort=Number(process.env.PREVIEW_API_PORT??55439);
+// --lan を付けて起動したときは，同じ Wi-Fi のスマホからも開けるようにする（npm run test:preview:lan）．
+// 待ち受けをすべての接続先（0.0.0.0）にし，画面に出す URL はこのパソコンの LAN 内のアドレスにする．
+// 架空データだけを使うので，見られても困るものは無いが，同じネットワークの人なら誰でも開ける．
+const lan=process.argv.includes("--lan");
+const lanAddress=Object.values(os.networkInterfaces()).flat()
+  .find((address)=>address?.family==="IPv4"&&!address.internal)?.address;
+if(lan&&!lanAddress)throw Error("LAN のアドレスが見つかりません。Wi-Fi につながっているか確認してください。");
+const bindHost=lan?"0.0.0.0":"127.0.0.1";
+const publicHost=lan?lanAddress:"127.0.0.1";
+const uiOrigin=`http://${publicHost}:${uiPort}`;
+const apiOrigin=`http://${publicHost}:${apiPort}`;
 function jwt(userId) {
   const enc=(x)=>Buffer.from(JSON.stringify(x)).toString("base64url");
   return `${enc({alg:"HS256",typ:"JWT"})}.${enc({sub:userId,aud:"authenticated",role:"authenticated",exp:Math.floor(Date.now()/1000)+3600})}.local-test-signature`;
@@ -51,7 +103,7 @@ const api=http.createServer(async (req,res)=>{
   res.setHeader("Access-Control-Allow-Headers","*");
   res.setHeader("Access-Control-Allow-Methods","GET,POST,PATCH,DELETE,OPTIONS");
   if(req.method==="OPTIONS") {res.writeHead(204);res.end();return;}
-  const url=new URL(req.url,"http://127.0.0.1:55439");
+  const url=new URL(req.url,apiOrigin);
   if(url.pathname.startsWith("/login/")||url.pathname==="/auth/v1/authorize") {
     const id=url.pathname.endsWith("owner")?owner:viewer;
     res.writeHead(302,{Location:`${uiOrigin}/#access_token=${jwt(id)}&refresh_token=fixture&expires_in=3600&token_type=bearer`});res.end();return;
@@ -124,11 +176,11 @@ const api=http.createServer(async (req,res)=>{
     res.writeHead(400,{"Content-Type":"application/json"});res.end(JSON.stringify({code:error.code??"test_api",message:error.message}));
   }
 });
-api.listen(55439,"127.0.0.1");
-process.env.VITE_SUPABASE_URL="http://127.0.0.1:55439";
+api.listen(apiPort,bindHost);
+process.env.VITE_SUPABASE_URL=apiOrigin;
 process.env.VITE_SUPABASE_PUBLISHABLE_KEY="sb_publishable_local_fixture";
-const vite=await createServer({server:{host:"127.0.0.1",port:4179,strictPort:true}});
+const vite=await createServer({server:{host:bindHost,port:uiPort,strictPort:true}});
 await vite.listen();
-console.log(`動作確認UI: ${uiOrigin}\n架空のユーザー・共有リンク: http://127.0.0.1:55439`);
+console.log(`動作確認UI: ${uiOrigin}\n架空のユーザー・共有リンク（最初にここを開く）: ${apiOrigin}`);
 async function close(){await vite.close();await new Promise(resolve=>api.close(resolve));await db.close();process.exit();}
 process.on("SIGINT",close);process.on("SIGTERM",close);

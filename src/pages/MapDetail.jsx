@@ -1,7 +1,8 @@
 import MapVisibilitySelect from "../components/MapVisibilitySelect.jsx";
 import { getMapVisibility, getMapVisibilityLabel, mapVisibilityValues } from "../lib/mapVisibility.js";
 import { subscribeSavedMapsChanged } from "../lib/savedMaps.js";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { isSamePinPosition, isTileMap, pinPositionValues } from "../lib/tileMaps.js";
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { supabase } from "../lib/supabase";
 import { canManageContent } from "../lib/mapAccess";
@@ -16,6 +17,16 @@ import { normalizeSearchText } from "../lib/searchText";
 import SaveToMyListButton from "../components/SaveToMyListButton";
 import { getGithubUsername } from "../lib/displayName";
 import { TABELOG_URL_UNAVAILABLE_MESSAGE, isTabelogColumnMissingError } from "../lib/tabelogUrl";
+import {
+  NO_CATEGORY_FILTER,
+  PIN_CATEGORIES,
+  formatPinCategory,
+  isPinCategoryHidden,
+  isPinCategoryColumnMissingError,
+  PIN_CATEGORY_UNAVAILABLE_MESSAGE,
+  subcategoryFilterKey,
+  togglePinSubcategoryFilter,
+} from "../lib/pinCategories";
 import ThreeDotMenu, {
   MenuItem,
 } from "../components/ThreeDotMenu";
@@ -24,8 +35,29 @@ import HomeLink from "../components/HomeLink.jsx";
 import Breadcrumb from "../components/Breadcrumb.jsx";
 import AuthButton from "../components/AuthButton.jsx";
 import { showToast } from "../lib/toast.js";
+import AddressPinSettingsPanel from "../components/AddressPinSettingsPanel.jsx";
+import AddressPinPlacer from "../components/AddressPinPlacer.jsx";
+import {
+  ADDRESS_PIN_UNAVAILABLE_MESSAGE,
+  fitLandmarkTransform,
+  getAddressPinSetup,
+  getMapLandmarks,
+  hasAddressPinColumns,
+  isAddressPinColumnMissingError,
+  landmarksForSave,
+} from "../lib/addressPins.js";
 
 const MAP_BUTTON_FILTER = "kind:button";
+
+// 地図のマップの表示部品．Leaflet を含むので，地図のマップを開いたときだけ読み込む
+const TileMapView = lazy(() => import("../components/TileMapView.jsx"));
+
+/** ピンの保存・更新に失敗したときの文言．SQL 未適用で列が無いときは，空欄にすれば保存できると案内する */
+function pinSaveErrorMessage(error, action) {
+  if (isTabelogColumnMissingError(error)) return TABELOG_URL_UNAVAILABLE_MESSAGE;
+  if (isPinCategoryColumnMissingError(error)) return PIN_CATEGORY_UNAVAILABLE_MESSAGE;
+  return `${action}に失敗しました．${error.message}`;
+}
 
 /**
  * マップ詳細ページ．
@@ -65,10 +97,24 @@ export default function MapDetail({ currentUser, isAdmin }) {
   const [pendingPinAppearance, setPendingPinAppearance] = useState({
     kind: "pin",
     pin_type: PIN_TYPES[0].value,
+    category: null,
+    subcategory: null,
   });
 
   const [savingPin, setSavingPin] = useState(false);
   const [pinError, setPinError] = useState("");
+
+  // 新しいピンの下書きにつける番号．地図をクリックするたびに変わる．
+  // ピンのパネルはこの番号が変わったときだけ入力欄を空に戻す（ドラッグで動かしても消えない）．
+  const nextDraftIdRef = useRef(1);
+
+  // 「住所から置く」の検索カードを開いているか（#25）
+  const [addressPlacerOpen, setAddressPlacerOpen] = useState(false);
+  // 「住所からピンを置く設定」の下書き．null のときは設定パネルを出さない（#25）．
+  // { landmarks: [{ x, y, lat, lng, label }], enabled, point: 目印にするためにクリックした点 | null }
+  const [landmarkSettings, setLandmarkSettings] = useState(null);
+  const [savingLandmarks, setSavingLandmarks] = useState(false);
+  const [landmarkError, setLandmarkError] = useState("");
 
   // コピー状態を覚える
   const [copied, setCopied] = useState(false);
@@ -94,6 +140,14 @@ export default function MapDetail({ currentUser, isAdmin }) {
   const [isPinListOpen, setIsPinListOpen] = useState(false);
   const canEditMap = canManageContent(map, currentUser?.id, isAdmin);
   const currentVisibility = getMapVisibility(map);
+  // 「住所から置く」が使えるか（#25）．
+  //   地図のマップ … 位置を緯度経度で持つので，設定なしでいつでも使える
+  //   画像のマップ … 有効にしてあり，目印から位置を計算できるときだけ
+  const isTileMapOpen = Boolean(map) && isTileMap(map);
+  const addressPinSetup = map && !isTileMapOpen ? getAddressPinSetup(map) : { ok: false };
+  const canPlaceByAddress = Boolean(currentUser) && (isTileMapOpen || addressPinSetup.ok) && !landmarkSettings;
+  // 設定のメニューは，画像のマップの作成者・管理者に，SQL を適用済みのときだけ出す
+  const canEditAddressPins = canEditMap && map && !isTileMap(map) && hasAddressPinColumns(map);
 
   function handlePinListClick(pin) {
     setPinError("");
@@ -170,22 +224,20 @@ export default function MapDetail({ currentUser, isAdmin }) {
   useEffect(() => {
     isEditingPinRef.current = isEditingPin;
   }, [isEditingPin]);
-  function handleMovePin(x, y) {
+  // position は，画像のマップなら { x, y }，地図のマップなら { lat, lng }（lib/tileMaps.js）
+  function handleMovePin(position) {
     if (!isEditingPin) return;
 
     setSelectedPin((pin) => {
       if (!pin) return pin;
 
+      const moved = { ...pin, ...position };
       // 座標が変わっていなければ再レンダーしない
-      if (pin.x === x && pin.y === y) {
+      if (isSamePinPosition(pin, moved)) {
         return pin;
       }
 
-      return {
-        ...pin,
-        x,
-        y,
-      };
+      return moved;
     });
   }
 
@@ -232,10 +284,59 @@ export default function MapDetail({ currentUser, isAdmin }) {
     setTypeVisibility({});
   }
 
+  // カテゴリの絞り込み．隠しているカテゴリ（"food"）とサブカテゴリ（"food:ramen"）の鍵を持つ．
+  // 何も入っていなければすべて表示．
+  const [hiddenCategoryKeys, setHiddenCategoryKeys] = useState(() => new Set());
+  // サブカテゴリの一覧を開いているカテゴリ．長い一覧でスクロールさせないよう，最初は閉じておく．
+  const [expandedCategories, setExpandedCategories] = useState(() => new Set());
+
+  // このマップで使われているカテゴリとサブカテゴリだけを絞り込みに出す（一覧を短く保つため）．
+  // マップ移動のボタンは場所ではないので数えない．
+  const placePins = pins.filter((pin) => pin.kind !== "button");
+  const usedCategories = PIN_CATEGORIES
+    .flatMap((category) => {
+      const categoryPins = placePins.filter((pin) => pin.category === category.value);
+      if (categoryPins.length === 0) return [];
+
+      const subcategories = category.subcategories.filter((subcategory) =>
+        categoryPins.some((pin) => pin.subcategory === subcategory.value),
+      );
+      if (categoryPins.some((pin) => pin.subcategory == null)) {
+        subcategories.push({ value: null, label: "サブカテゴリ未指定" });
+      }
+      return [{ ...category, subcategories }];
+    });
+  const hasUncategorizedPins = placePins.some((pin) => !formatPinCategory(pin));
+  const categoryFilterActive = placePins.some((pin) => isPinCategoryHidden(pin, hiddenCategoryKeys));
+
+  function toggleHiddenKey(keys, key) {
+    const next = new Set(keys);
+    if (next.has(key)) next.delete(key);
+    else next.add(key);
+    return next;
+  }
+
+  function handleCategoryToggle(categoryValue, visible) {
+    setHiddenCategoryKeys((current) => {
+      const next = new Set(current);
+      if (visible) {
+        // 表示に戻すときは，サブカテゴリもまとめて表示に戻す
+        next.delete(categoryValue);
+        for (const key of next) {
+          if (key.startsWith(`${categoryValue}:`)) next.delete(key);
+        }
+      } else {
+        next.add(categoryValue);
+      }
+      return next;
+    });
+  }
+
   // 絞り込みが効いているかどうか．開閉ボタンに印を出して，閉じていても気づけるようにする．
   const filtersActive =
     searchQuery.trim() !== "" ||
     showOnlyMyPins ||
+    categoryFilterActive ||
     availablePinTypes.some((type) => !isTypeEnabled(type.value));
 
   // 表示対象のピンに絞り込む（種類フィルタ × タイトル検索のAND条件）．
@@ -261,7 +362,11 @@ export default function MapDetail({ currentUser, isAdmin }) {
     const isCreatorMatch =
       !showOnlyMyPins || pin.user_id === currentUser?.id;
 
-    return isTypeMatch && isTitleMatch && isCreatorMatch;
+    // マップ移動のボタンはカテゴリを持たないので，カテゴリの絞り込みは当てない
+    const isCategoryMatch =
+      pin.kind === "button" || !isPinCategoryHidden(pin, hiddenCategoryKeys);
+
+    return isTypeMatch && isTitleMatch && isCreatorMatch && isCategoryMatch;
   });
   const displayPins = visiblePins.map((pin) =>
     isEditingPin && pin.id === selectedPin?.id
@@ -283,12 +388,16 @@ export default function MapDetail({ currentUser, isAdmin }) {
     setSearchQuery("");
     setIsEditingMap(false);
     setMapError("");
+    setAddressPlacerOpen(false);
+    setLandmarkSettings(null);
     // 表示フィルタは前のマップの設定を持ち越さない．
     // 持ち越すと，「すべてオフ」等にした状態で別マップを開いたときに
     // ピンが1つも表示されず，原因も分からないまま操作不能に見えてしまう．
     setDefaultTypeVisible(true);
     setTypeVisibility({});
     setShowOnlyMyPins(false);
+    setHiddenCategoryKeys(new Set());
+    setExpandedCategories(new Set());
 
     try {
       // 1. mapsテーブルから、URLのIDに一致するマップを取得
@@ -616,9 +725,19 @@ export default function MapDetail({ currentUser, isAdmin }) {
     };
   }, [id, currentUserId]);
 
-  /** 画像の何もない場所がクリックされた．そこに新しいピンを作る準備をする */
-  async function handleMapClick(x, y) {
+  /**
+   * 地図の何もない場所がクリックされた．そこに新しいピンを作る準備をする．
+   * position は，画像のマップなら { x, y }，地図のマップなら { lat, lng }．
+   */
+  async function handleMapClick(position) {
+    // 「住所からピンを置く設定」を開いているときは，ピンではなく目印にする点を選ぶ
+    if (landmarkSettings) {
+      setLandmarkSettings((current) => current && { ...current, point: { x: position.x, y: position.y } });
+      return;
+    }
+
     setPinError("");
+    setAddressPlacerOpen(false);
 
     // 現在ログインしているユーザーを確認する
     const {
@@ -631,11 +750,91 @@ export default function MapDetail({ currentUser, isAdmin }) {
       showToast("ピンを追加するにはログインしてください。", { tone: "error" });
       return;
     }
-    setSelectedPin({ x, y });
+    setSelectedPin({ ...position, draftId: nextDraftIdRef.current++ });
+  }
+
+  /** 追加前の仮のピンをドラッグで動かした．position は { x, y } か { lat, lng } */
+  function handlePendingPinMove(position) {
+    setSelectedPin((pin) => (pin && !pin.id ? { ...pin, ...position } : pin));
+  }
+
+  /** 「住所から置く」で求めた位置に，仮のピンを置く */
+  async function handlePlaceByAddress(position) {
+    await handleMapClick(position);
+    showToast(isTileMapOpen
+      ? "住所の場所に置きました。ずれていたら、ピンをドラッグして調整できます。"
+      : "住所から計算した位置に置きました。位置は目安なので、ピンをドラッグして調整できます。");
+  }
+
+  /** 「住所から置く」をやめて，地図のクリックで置く */
+  function handlePlaceByClickInstead() {
+    setAddressPlacerOpen(false);
+    showToast("地図の置きたい場所をクリックしてください。");
+  }
+
+  function openLandmarkSettings() {
+    setSelectedPin(null);
+    setIsEditingPin(false);
+    setAddressPlacerOpen(false);
+    setLandmarkError("");
+    setLandmarkSettings({
+      landmarks: getMapLandmarks(map),
+      enabled: Boolean(map.address_pin_enabled),
+      point: null,
+    });
+  }
+
+  function closeLandmarkSettings() {
+    setLandmarkSettings(null);
+    setLandmarkError("");
+  }
+
+  /** 目印と有効・無効を保存する．maps の更新なので，作成者と管理者だけができる（RLS） */
+  async function handleSaveLandmarks() {
+    if (!landmarkSettings || savingLandmarks) return;
+    if (!canEditMap) {
+      setLandmarkError("このマップの設定は変更できません。");
+      return;
+    }
+    // 目印が足りないなど，計算できない状態では有効にしない
+    const enabled = landmarkSettings.enabled && fitLandmarkTransform(landmarkSettings.landmarks).ok;
+
+    setSavingLandmarks(true);
+    setLandmarkError("");
+    try {
+      const { data: updated, error: updateError } = await supabase
+        .from("maps")
+        .update({
+          address_landmarks: landmarksForSave(landmarkSettings.landmarks),
+          address_pin_enabled: enabled,
+        })
+        .eq("id", id)
+        .select()
+        .maybeSingle();
+
+      if (updateError || !updated) {
+        console.error("住所からピンを置く設定の保存に失敗", updateError);
+        setLandmarkError(isAddressPinColumnMissingError(updateError)
+          ? ADDRESS_PIN_UNAVAILABLE_MESSAGE
+          : `保存できませんでした。${updateError?.message ?? "このマップの設定を変更する権限がありません。"}`);
+        return;
+      }
+
+      setMap(updated);
+      setLandmarkSettings(null);
+      showToast(enabled ? "住所からピンを置けるようにしました。" : "設定を保存しました。");
+    } catch (e) {
+      console.error("住所からピンを置く設定の保存中に予期しないエラー", e);
+      setLandmarkError(`予期しないエラーが発生しました。${e?.message ?? e}`);
+    } finally {
+      setSavingLandmarks(false);
+    }
   }
 
   /** ピンをクリックしたら詳細パネルを開く */
   function handlePinClick(pin) {
+    // 「住所からピンを置く設定」の間は，ピンを開かない（設定パネルと重なるため）
+    if (landmarkSettings) return;
     setPinError("");
     setIsEditingPin(false);
     setSelectedPin(pin);
@@ -833,7 +1032,7 @@ export default function MapDetail({ currentUser, isAdmin }) {
   }
 
   /** パネルの入力を pins テーブルに保存する */
-  async function handleSavePin({ title, content, pinType, kind, linkMapId, tabelogUrl = null }) {
+  async function handleSavePin({ title, content, pinType, category = null, subcategory = null, kind, linkMapId, tabelogUrl = null }) {
     if (savingPin || !selectedPin) return;
 
     setSavingPin(true);
@@ -855,8 +1054,8 @@ export default function MapDetail({ currentUser, isAdmin }) {
         .from("pins")
         .insert({
           map_id: id,
-          x: selectedPin.x,
-          y: selectedPin.y,
+          // 画像のマップは { x, y }，地図のマップは { lat, lng } だけを送る（lib/tileMaps.js）
+          ...pinPositionValues(map, selectedPin),
           title,
           content,
           pin_type: pinType,
@@ -869,15 +1068,15 @@ export default function MapDetail({ currentUser, isAdmin }) {
           creator_username: getGithubUsername(user),
           // 食べログ URL は入力したときだけ送る．空欄なら，SQL 未適用の環境でもこれまでどおり保存できる（#5）
           ...(tabelogUrl ? { tabelog_url: tabelogUrl } : {}),
+          // カテゴリも選んだときだけ送る．「なし」なら，SQL 未適用の環境でもこれまでどおり保存できる
+          ...(category ? { category, subcategory } : {}),
         })
         .select()
         .single();
 
       if (insertError) {
         console.error("ピンの保存に失敗", insertError);
-        setPinError(isTabelogColumnMissingError(insertError)
-          ? TABELOG_URL_UNAVAILABLE_MESSAGE
-          : `保存に失敗しました．${insertError.message}`);
+        setPinError(pinSaveErrorMessage(insertError, "保存"));
         return;
       }
 
@@ -899,7 +1098,7 @@ export default function MapDetail({ currentUser, isAdmin }) {
   }
 
   /** パネルで編集した内容を更新する */
-  async function handleUpdatePin({ title, content, pinType, kind, linkMapId, tabelogUrl = null }) {
+  async function handleUpdatePin({ title, content, pinType, category = null, subcategory = null, kind, linkMapId, tabelogUrl = null }) {
     if (savingPin || !selectedPin) return;
 
     setSavingPin(true);
@@ -922,8 +1121,7 @@ export default function MapDetail({ currentUser, isAdmin }) {
       const { data: updated, error: updateError } = await supabase
         .from("pins")
         .update({
-          x: selectedPin.x,
-          y: selectedPin.y,
+          ...pinPositionValues(map, selectedPin),
           title,
           content,
           pin_type: pinType,
@@ -931,6 +1129,10 @@ export default function MapDetail({ currentUser, isAdmin }) {
           link_map_id: kind === "button" ? linkMapId : null,
           // 食べログ URL は変えたときだけ送る．触っていなければ，SQL 未適用の環境でもこれまでどおり更新できる（#5）
           ...(tabelogUrl !== (selectedPin.tabelog_url ?? null) ? { tabelog_url: tabelogUrl } : {}),
+          // カテゴリも変えたときだけ送る（食べログ URL と同じ考え方）
+          ...(category !== (selectedPin.category ?? null) || subcategory !== (selectedPin.subcategory ?? null)
+            ? { category, subcategory }
+            : {}),
         })
         .eq("id", selectedPin.id)
         .select()
@@ -938,9 +1140,7 @@ export default function MapDetail({ currentUser, isAdmin }) {
 
       if (updateError) {
         console.error("ピンの更新に失敗", updateError);
-        setPinError(isTabelogColumnMissingError(updateError)
-          ? TABELOG_URL_UNAVAILABLE_MESSAGE
-          : `更新に失敗しました．${updateError.message}`);
+        setPinError(pinSaveErrorMessage(updateError, "更新"));
         return;
       }
 
@@ -1248,6 +1448,18 @@ export default function MapDetail({ currentUser, isAdmin }) {
                     </MenuItem>
                   )}
 
+                  {canEditAddressPins && (
+                    <MenuItem
+                      icon="pin"
+                      onClick={() => {
+                        setMapMenuOpen(false);
+                        openLandmarkSettings();
+                      }}
+                    >
+                      住所からピンを置く設定
+                    </MenuItem>
+                  )}
+
                   {canEditMap && (
                     <MenuItem
                       icon="trash"
@@ -1302,6 +1514,7 @@ export default function MapDetail({ currentUser, isAdmin }) {
               onClick={() => {
                 setFiltersOpen((current) => !current);
                 setIsPinListOpen(false);
+                setAddressPlacerOpen(false);
               }}
               aria-expanded={filtersOpen}
               aria-controls="map-filters"
@@ -1316,21 +1529,55 @@ export default function MapDetail({ currentUser, isAdmin }) {
               )}
             </button>
 
-            <button
-              type="button"
-              onClick={() => {
-                setIsPinListOpen((open) => !open);
-                setFiltersOpen(false);
-              }}
-              aria-expanded={isPinListOpen}
-              aria-controls="map-pin-list"
-              className={`btn pointer-events-auto shadow-sm ${isPinListOpen ? "border-ink" : ""}`}
-            >
-              <Icon name="list" />
-              ピン
-              <span className="text-sub">{visiblePins.length}</span>
-            </button>
+            <div className="flex items-start gap-2">
+              {/* 住所からピンを置く（#25）．地図のマップと，有効にしてある画像のマップで，ログインしているときだけ出す */}
+              {canPlaceByAddress && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAddressPlacerOpen((open) => !open);
+                    setFiltersOpen(false);
+                    setIsPinListOpen(false);
+                    setSelectedPin(null);
+                    setIsEditingPin(false);
+                  }}
+                  aria-expanded={addressPlacerOpen}
+                  className={`btn pointer-events-auto shadow-sm ${addressPlacerOpen ? "border-ink" : ""}`}
+                >
+                  <Icon name="search" />
+                  住所から置く
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={() => {
+                  setIsPinListOpen((open) => !open);
+                  setFiltersOpen(false);
+                  setAddressPlacerOpen(false);
+                }}
+                aria-expanded={isPinListOpen}
+                aria-controls="map-pin-list"
+                className={`btn pointer-events-auto shadow-sm ${isPinListOpen ? "border-ink" : ""}`}
+              >
+                <Icon name="list" />
+                ピン
+                <span className="text-sub">{visiblePins.length}</span>
+              </button>
+            </div>
           </div>
+
+          {canPlaceByAddress && addressPlacerOpen && !selectedPin && (
+            <div className="pointer-events-none absolute inset-x-3 top-16 z-30 flex justify-end sm:top-14">
+              <AddressPinPlacer
+                // 地図のマップは変換しない（緯度経度をそのまま使う）ので渡さない
+                transform={isTileMapOpen ? null : addressPinSetup}
+                onPlace={handlePlaceByAddress}
+                onClickInstead={handlePlaceByClickInstead}
+                onClose={() => setAddressPlacerOpen(false)}
+              />
+            </div>
+          )}
 
           {filtersOpen && (
             <div
@@ -1401,6 +1648,114 @@ export default function MapDetail({ currentUser, isAdmin }) {
                   ))}
                 </div>
               </div>
+
+              {/* カテゴリ（何の場所か）．このマップで使われているものだけを出す． */}
+              {(usedCategories.length > 0 || categoryFilterActive) && (
+                <div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-sub">
+                      表示するカテゴリ
+                    </span>
+                    <span className="flex items-center text-xs">
+                      <button
+                        type="button"
+                        onClick={() => setHiddenCategoryKeys(new Set())}
+                        className="rounded px-2 py-2 text-accent-strong hover:underline"
+                      >
+                        すべて表示
+                      </button>
+                    </span>
+                  </div>
+
+                  <ul className="space-y-0.5">
+                    {usedCategories.map((category) => {
+                      const categoryHidden = hiddenCategoryKeys.has(category.value);
+                      const visibleCount = categoryHidden ? 0 : category.subcategories.filter((subcategory) =>
+                        !hiddenCategoryKeys.has(subcategoryFilterKey(category.value, subcategory.value)),
+                      ).length;
+                      const canExpand = category.subcategories.some((subcategory) =>
+                        subcategory.value !== null,
+                      );
+                      const expanded = canExpand && expandedCategories.has(category.value);
+                      const subListId = `filter-subcategories-${category.value}`;
+
+                      return (
+                        <li key={category.value}>
+                          <div className="flex items-center gap-1">
+                            <label className="flex min-h-10 min-w-0 flex-1 cursor-pointer items-center gap-2 text-sm text-ink sm:min-h-8">
+                              <input
+                                type="checkbox"
+                                checked={visibleCount > 0}
+                                // 一部のサブカテゴリだけ隠しているときは「一部だけ表示」の印（−）にする
+                                ref={(element) => {
+                                  if (element) element.indeterminate = visibleCount > 0 && visibleCount < category.subcategories.length;
+                                }}
+                                onChange={(event) => handleCategoryToggle(category.value, event.target.checked)}
+                                className="size-4 shrink-0 accent-accent"
+                              />
+                              <span className="min-w-0 truncate">
+                                {category.emoji} {category.label}
+                              </span>
+                            </label>
+
+                            {canExpand && (
+                              <button
+                                type="button"
+                                onClick={() => setExpandedCategories((current) => toggleHiddenKey(current, category.value))}
+                                aria-expanded={expanded}
+                                aria-controls={subListId}
+                                aria-label={`${category.label}の種類で絞り込む`}
+                                className="btn-icon"
+                              >
+                                <Icon name={expanded ? "chevronUp" : "chevronDown"} className="size-4" />
+                              </button>
+                            )}
+                          </div>
+
+                          {expanded && (
+                            <div id={subListId} className="mb-1 ml-6 flex flex-wrap gap-x-4">
+                              {category.subcategories.map((subcategory) => (
+                                <label
+                                  key={subcategoryFilterKey(category.value, subcategory.value)}
+                                  className="flex min-h-10 min-w-0 max-w-full cursor-pointer items-center gap-2 text-sm text-ink sm:min-h-8"
+                                >
+                                  <input
+                                    type="checkbox"
+                                    checked={
+                                      !categoryHidden &&
+                                      !hiddenCategoryKeys.has(subcategoryFilterKey(category.value, subcategory.value))
+                                    }
+                                    onChange={() => setHiddenCategoryKeys((current) =>
+                                      togglePinSubcategoryFilter(current, category.value, subcategory.value),
+                                    )}
+                                    className="size-4 shrink-0 accent-accent"
+                                  />
+                                  <span className="min-w-0 truncate">{subcategory.label}</span>
+                                </label>
+                              ))}
+                            </div>
+                          )}
+                        </li>
+                      );
+                    })}
+
+                    {hasUncategorizedPins && (
+                      <li>
+                        <label className="flex min-h-10 cursor-pointer items-center gap-2 text-sm text-ink sm:min-h-8">
+                          <input
+                            type="checkbox"
+                            checked={!hiddenCategoryKeys.has(NO_CATEGORY_FILTER)}
+                            onChange={() => setHiddenCategoryKeys((current) => toggleHiddenKey(current, NO_CATEGORY_FILTER))}
+                            className="size-4 shrink-0 accent-accent"
+                          />
+                          <span>カテゴリなし</span>
+                        </label>
+                      </li>
+                    )}
+                  </ul>
+                </div>
+              )}
+
               {currentUser && (
                 <label className="flex min-h-10 cursor-pointer items-center gap-2 border-t border-line pt-2 text-sm text-ink sm:min-h-8">
                   <input
@@ -1441,8 +1796,13 @@ export default function MapDetail({ currentUser, isAdmin }) {
                             : getPinEmoji(pin.pin_type)}
                         </span>
 
-                        <span className="min-w-0 truncate">
-                          {pin.title}
+                        <span className="min-w-0 py-1">
+                          <span className="block truncate">{pin.title}</span>
+                          {pin.kind !== "button" && formatPinCategory(pin) && (
+                            <span className="block truncate text-xs font-normal text-sub">
+                              {formatPinCategory(pin)}
+                            </span>
+                          )}
                         </span>
                       </button>
                     </li>
@@ -1457,6 +1817,31 @@ export default function MapDetail({ currentUser, isAdmin }) {
           )}
           {/* 地図は残りの高さをすべて使う．スマホで下に絞り込みが並ぶと，その分だけ縮む． */}
           <div className="relative min-h-0 min-w-0 flex-1">
+            {isTileMap(map) ? (
+              // 地図のマップ．Leaflet は開いたときにだけ読み込む（読み込み中は「読み込み中」を出す）
+              <Suspense fallback={<Loading />}>
+                <TileMapView
+                  // マップを切り替えたときに表示位置をそのマップの最初の位置に戻すため，作り直す．
+                  key={map.id}
+                  map={map}
+                  pins={displayPins}
+                  pendingPin={
+                    selectedPin && !selectedPin.id
+                      ? { ...selectedPin, ...pendingPinAppearance }
+                      : null
+                  }
+                  selectedPinId={selectedPin?.id ?? null}
+                  onPinClick={handlePinClick}
+                  onPinDoubleClick={handlePinDoubleClick}
+                  onMapClick={isEditingPin || !currentUser ? undefined : handleMapClick}
+                  movablePinId={isEditingPin ? selectedPin?.id : null}
+                  onPinMove={handleMovePin}
+                  // 追加前の仮のピンは，ドラッグで位置を調整できる（住所から置いたときの微調整など．#25）
+                  onPendingPinMove={handlePendingPinMove}
+                  dense={Boolean(selectedPin)}
+                />
+              </Suspense>
+            ) : (
             <MapView
               // マップを切り替えたときにズーム倍率(scale)をリセットするため，
               // マップごとに別インスタンスとして作り直す．
@@ -1474,15 +1859,34 @@ export default function MapDetail({ currentUser, isAdmin }) {
               onPinDoubleClick={handlePinDoubleClick}
               // 未ログインではピンを作れないので，地図を押しても何も起こさない．
               // （スクロールしようとして触れるたびに「ログインしてください」と出るのを防ぐ）
-              onMapClick={isEditingPin || !currentUser ? undefined : handleMapClick}
+              // 画像のマップは位置を (x, y) の2つで渡してくるので，{ x, y } にまとめる．
+              onMapClick={isEditingPin || !currentUser ? undefined : (x, y) => handleMapClick({ x, y })}
               movablePinId={isEditingPin ? selectedPin?.id : null}
-              onPinMove={handleMovePin}
-              dense={Boolean(selectedPin)}
+              onPinMove={(x, y) => handleMovePin({ x, y })}
+              // 追加前の仮のピンは，ドラッグで位置を調整できる（住所から置いたときの微調整など．#25）
+              onPendingPinMove={(x, y) => handlePendingPinMove({ x, y })}
+              // 「住所からピンを置く設定」を開いている間は，目印（と，いま選んでいる点）を表示する
+              landmarks={landmarkSettings
+                ? [...landmarkSettings.landmarks, ...(landmarkSettings.point ? [landmarkSettings.point] : [])]
+                : []}
+              dense={Boolean(selectedPin || landmarkSettings)}
             />
+            )}
           </div>
         </div>
 
-        {selectedPin && (
+        {landmarkSettings && (
+          <AddressPinSettingsPanel
+            settings={landmarkSettings}
+            onChange={setLandmarkSettings}
+            onSave={handleSaveLandmarks}
+            onClose={closeLandmarkSettings}
+            saving={savingLandmarks}
+            error={landmarkError}
+          />
+        )}
+
+        {selectedPin && !landmarkSettings && (
           <PinPanel
             pin={selectedPin}
             focusedCommentId={String(selectedPin.id) === requestedPinId ? requestedCommentId : null}
