@@ -229,7 +229,7 @@ test("既存のマップは評価機能がオフで，既存のピンの合計�
 });
 
 test("0.5 刻みの 0.5〜5.0 だけ保存できる", async () => {
-  for (const bad of [0, 0.3, 5.5]) {
+  for (const bad of [0, 0.3, 0.54, 5.04, 5.5]) {
     assert.equal(await errorCode(rate(raterB, pin, bad)), "23514", `${bad} は保存できない`);
   }
 });

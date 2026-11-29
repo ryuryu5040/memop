@@ -23,7 +23,7 @@ alter table public.pins add column if not exists rating_count integer not null d
 create table if not exists public.pin_ratings (
   pin_id uuid not null references public.pins(id) on delete cascade,
   user_id uuid not null references auth.users(id) on delete cascade,
-  rating numeric(2, 1) not null
+  rating numeric not null
     check (rating between 0.5 and 5.0 and rating * 2 = trunc(rating * 2)),
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
@@ -98,28 +98,32 @@ create trigger pin_ratings_touch before update on public.pin_ratings
 
 -- 5. 評価が変わったら、そのピンの合計と件数を数え直す。
 --    本人の評価しか読めない人の操作から呼ばれるので、DB 所有者の権限（security definer）で全員分を数える。
-create or replace function private.refresh_pin_rating(target_pin_id uuid)
-returns void language sql security definer set search_path = ''
-as $function$
-  update public.pins
-  set rating_sum = coalesce((select sum(rating) from public.pin_ratings where pin_id = target_pin_id), 0),
-      rating_count = (select count(*) from public.pin_ratings where pin_id = target_pin_id)
-  where id = target_pin_id;
-$function$;
-revoke all on function private.refresh_pin_rating(uuid) from public, anon, authenticated;
-
 create or replace function private.recount_pin_rating()
-returns trigger language plpgsql security definer set search_path = ''
+returns trigger language plpgsql volatile security definer set search_path = ''
 as $function$
+declare
+  affected_pin_ids uuid[];
 begin
-  if tg_op = 'DELETE' then
-    perform private.refresh_pin_rating(old.pin_id);
-    return null;
-  end if;
-  perform private.refresh_pin_rating(new.pin_id);
-  if tg_op = 'UPDATE' and new.pin_id is distinct from old.pin_id then
-    perform private.refresh_pin_rating(old.pin_id);
-  end if;
+  affected_pin_ids := case tg_op
+    when 'INSERT' then array[new.pin_id]
+    when 'DELETE' then array[old.pin_id]
+    else array[old.pin_id, new.pin_id]
+  end;
+
+  -- 同じピンの集計を直列化する。外部キーの KEY SHARE と競合しないロックを使う。
+  perform 1 from public.pins as pin
+  where pin.id = any(affected_pin_ids)
+  order by pin.id
+  for no key update;
+
+  -- ロック待ちの間に確定した評価も見えるよう、別の文で集計する。
+  update public.pins as pin
+  set (rating_sum, rating_count) = (
+    select coalesce(sum(rating), 0), count(*)
+    from public.pin_ratings
+    where pin_id = pin.id
+  )
+  where pin.id = any(affected_pin_ids);
   return null;
 end;
 $function$;
