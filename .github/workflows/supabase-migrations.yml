@@ -1,0 +1,32 @@
+name: Supabase migrations
+
+on:
+  push:
+    branches: [staging, main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  migrate:
+    name: Apply Supabase migrations
+    if: github.ref == 'refs/heads/staging' || github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: ${{ github.ref_name == 'main' && 'production' || 'staging' }}
+    concurrency:
+      group: supabase-migrations-${{ github.ref_name }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+      - name: Apply pending files
+        env:
+          SUPABASE_MIGRATIONS_TOKEN: ${{ secrets.SUPABASE_MIGRATIONS_TOKEN }}
+          SUPABASE_BASELINE_VERSIONS: ${{ vars.SUPABASE_BASELINE_VERSIONS }}
+        run: node scripts/deploy-supabase-migrations.mjs

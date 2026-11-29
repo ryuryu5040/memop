@@ -1,3 +1,5 @@
+export const DEFAULT_DISPLAY_NAME = "名無しさん";
+
 /**
  * ログインユーザーのGitHubユーザー名を取り出す．
  *

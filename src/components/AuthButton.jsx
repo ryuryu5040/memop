@@ -1,10 +1,16 @@
 import { useEffect, useRef, useState } from "react";
+import { Link } from "react-router-dom";
 import { supabase } from "../lib/supabase.js";
-import { getGithubUsername } from "../lib/displayName.js";
+import { DEFAULT_DISPLAY_NAME } from "../lib/displayName.js";
 import Icon from "./Icon.jsx";
-import { showToast } from "../lib/toast.js";
+import LogoutButton from "./LogoutButton.jsx";
 
-export default function AuthButton({ centered = false }) {
+// メールアドレスでのログイン（ログイン用リンクの送信）を表示するかどうか．
+// Supabase 標準のメール送信は上限が厳しく，チームメンバーにしか届かないため，
+// Resend との連携が済むまで一時的に隠す（#32）．再開するときは true にする．
+const SHOW_EMAIL_LOGIN = false;
+
+export default function AuthButton({ centered = false, profile }) {
   // ログインに使うメールアドレスを保持する
   const [email, setEmail] = useState("");
 
@@ -68,7 +74,8 @@ export default function AuthButton({ centered = false }) {
 
   // 入力されたメールアドレスにログイン用リンクを送信する
   async function handleLogin() {
-    if (submitting) return;
+    // メールでのログインを止めている間は，何かの拍子に呼ばれても送信しない．
+    if (!SHOW_EMAIL_LOGIN || submitting) return;
     setSubmitting(true);
     setNotice(null);
 
@@ -138,36 +145,27 @@ export default function AuthButton({ centered = false }) {
     }
   }
 
-  // ログアウトする
-  async function handleLogout() {
-    const { error } = await supabase.auth.signOut();
-
-    if (error) {
-      showToast("ログアウトできませんでした。もう一度お試しください。", { tone: "error" });
-      console.error(error);
-    }
-  }
-
   // ログイン済みの場合
   if (session) {
-    const githubUsername = getGithubUsername(session.user);
-
-    const displayName = githubUsername
-      ? `@${githubUsername}`
-      : session.user.email ?? "ログイン中";
+    const customName = profile?.userId === session.user.id ? profile.displayName : null;
+    const displayName = customName ?? DEFAULT_DISPLAY_NAME;
 
     return (
       <div ref={rootRef} className="relative flex min-w-0 shrink-0 items-center gap-1">
         {/* 広い画面では名前とログアウトをそのまま並べる */}
-        <span className="hidden max-w-48 truncate text-sm text-sub sm:inline">
-          {displayName}
-        </span>
+        <Link
+          to="/settings/profile"
+          aria-label={`ユーザー名を設定（${displayName}）`}
+          title="ユーザー名を設定"
+          className="hidden max-w-48 items-center gap-1 rounded-lg px-2 py-2 text-sm text-sub hover:bg-ink/5 hover:text-ink sm:inline-flex"
+        >
+          <span className="truncate">{displayName}</span>
+          <Icon name="edit" />
+        </Link>
 
-        <button type="button" onClick={handleLogout} className="btn btn-quiet hidden sm:inline-flex">
-          ログアウト
-        </button>
+        <LogoutButton className="btn btn-quiet hidden sm:inline-flex" />
 
-        {/* スマホでは幅が足りないので，アイコンを押したときだけ名前とログアウトを出す */}
+        {/* スマホでは、アイコンを押したときにアカウント操作を表示する。 */}
         <button
           type="button"
           onClick={() => setOpen((current) => !current)}
@@ -188,14 +186,18 @@ export default function AuthButton({ centered = false }) {
             <p className="truncate border-b border-line px-3 py-2 text-xs text-sub">
               {displayName}
             </p>
-            <button
-              type="button"
+            <Link
+              to="/settings/profile"
               role="menuitem"
-              onClick={handleLogout}
-              className="mt-1 flex min-h-11 w-full items-center rounded-lg px-3 text-left text-sm text-ink hover:bg-ink/5"
+              onClick={() => setOpen(false)}
+              className="mt-1 flex min-h-11 items-center rounded-lg px-3 text-sm text-ink hover:bg-ink/5"
             >
-              ログアウト
-            </button>
+              ユーザー名を設定
+            </Link>
+            <LogoutButton
+              role="menuitem"
+              className="mt-1 flex min-h-11 w-full items-center rounded-lg px-3 text-left text-sm text-ink hover:bg-ink/5 disabled:opacity-50"
+            />
           </div>
         )}
       </div>
@@ -244,36 +246,44 @@ export default function AuthButton({ centered = false }) {
         Googleでログイン
       </button>
 
-      <div className="flex items-center gap-3 py-1 text-xs text-faint">
-        <span className="h-px flex-1 bg-line" />
-        <span>または</span>
-        <span className="h-px flex-1 bg-line" />
-      </div>
+      {SHOW_EMAIL_LOGIN ? (
+        <>
+          <div className="flex items-center gap-3 py-1 text-xs text-faint">
+            <span className="h-px flex-1 bg-line" />
+            <span>または</span>
+            <span className="h-px flex-1 bg-line" />
+          </div>
 
-      <form
-        onSubmit={(event) => {
-          event.preventDefault();
-          handleLogin();
-        }}
-        className="space-y-2"
-      >
-        <input
-          type="email"
-          value={email}
-          onChange={(e) => setEmail(e.target.value)}
-          placeholder="メールアドレス"
-          aria-label="メールアドレス"
-          autoComplete="email"
-          className="field"
-        />
-        <button
-          type="submit"
-          disabled={submitting || email.trim() === ""}
-          className="btn w-full"
-        >
-          ログイン用のメールを送る
-        </button>
-      </form>
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              handleLogin();
+            }}
+            className="space-y-2"
+          >
+            <input
+              type="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder="メールアドレス"
+              aria-label="メールアドレス"
+              autoComplete="email"
+              className="field"
+            />
+            <button
+              type="submit"
+              disabled={submitting || email.trim() === ""}
+              className="btn w-full"
+            >
+              ログイン用のメールを送る
+            </button>
+          </form>
+        </>
+      ) : (
+        <p className="text-xs leading-relaxed text-sub">
+          メールアドレスでのログインは一時停止しています。GitHub または Google でログインしてください。
+        </p>
+      )}
 
       {notice && (
         <p

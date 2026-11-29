@@ -6,6 +6,7 @@ import { supabase } from "../lib/supabase";
 import { canManageContent } from "../lib/mapAccess";
 import { getMapShareUrl } from "../lib/mapShareLinks";
 import { useMapImage } from "../lib/mapImages";
+import { getMapInitialView, isTileMap, thumbnailTiles, TILE_ATTRIBUTION_URL } from "../lib/tileMaps.js";
 import Loading from "../components/Loading";
 import ErrorMessage from "../components/ErrorMessage";
 import AuthButton from "../components/AuthButton";
@@ -13,6 +14,7 @@ import Icon from "../components/Icon.jsx";
 import HomeLink from "../components/HomeLink.jsx";
 import Breadcrumb from "../components/Breadcrumb.jsx";
 import { showToast } from "../lib/toast.js";
+import { CREATION_RESTRICTED_MESSAGE, isCreationRestrictedError } from "../lib/creationRestrictions.js";
 
 import { normalizeSearchText } from "../lib/searchText";
 
@@ -22,6 +24,9 @@ import SaveToMyListButton from "../components/SaveToMyListButton";
 import ThreeDotMenu, {
   MenuItem,
 } from "../components/ThreeDotMenu";
+
+// サムネイルの角丸は、カードの1pxの枠に合わせて内側を丸める。
+const MAP_THUMBNAIL_CLASS = "w-24 shrink-0 overflow-hidden rounded-tl-[calc(var(--radius-xl)-1px)] rounded-bl-[calc(var(--radius-xl)-1px)] bg-paper sm:w-full sm:rounded-bl-none sm:rounded-tr-[calc(var(--radius-xl)-1px)]";
 
 function MapThumbnail({ map }) {
   const { src, loading, imageContainer } = useMapImage(map.image_url, true);
@@ -49,6 +54,49 @@ function MapThumbnail({ map }) {
           画像を表示できません
         </div>
       )}
+    </div>
+  );
+}
+
+/**
+ * 地図のマップのサムネイル．最初に表示する場所のまわりの地図画像（タイル）を並べて見せる．
+ * Leaflet は使わない（一覧を重くしないため）．位置の計算は lib/tileMaps.js の thumbnailTiles．
+ */
+function TileMapThumbnail({ map }) {
+  const tiles = thumbnailTiles(getMapInitialView(map));
+
+  return (
+    <div className={`${MAP_THUMBNAIL_CLASS} relative min-h-20 sm:h-36`}>
+      {/* 枠の中心を基準に，タイルを並べる．枠の大きさが変わっても中心の位置は真ん中のまま */}
+      <div className="absolute left-1/2 top-1/2">
+        {tiles.map((tile) => (
+          <img
+            key={tile.key}
+            src={tile.url}
+            alt=""
+            loading="lazy"
+            decoding="async"
+            draggable={false}
+            className="absolute size-64 max-w-none"
+            style={{ left: tile.left, top: tile.top }}
+          />
+        ))}
+      </div>
+      {/* 地図のマップだと分かる目印と，地図の提供元の表記 */}
+      <span className="absolute left-1.5 top-1.5 flex items-center gap-1 rounded bg-surface/90 px-1.5 py-0.5 text-[10px] font-bold text-ink shadow-sm">
+        <Icon name="map" className="size-3" />
+        地図
+      </span>
+      {/* カード全体を覆うマップのリンクより、出典リンクを手前に置く。 */}
+      <a
+        href={TILE_ATTRIBUTION_URL}
+        target="_blank"
+        rel="noopener noreferrer"
+        aria-label="国土地理院の地理院タイル一覧（新しいタブ）"
+        className="absolute bottom-0 right-0 z-10 inline-flex min-h-6 items-center rounded-tl bg-surface/95 px-1.5 text-[10px] leading-tight text-sub underline hover:text-ink focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
+      >
+        国土地理院
+      </a>
     </div>
   );
 }
@@ -682,7 +730,9 @@ export default function MapList({ currentUser, authChecked, isAdmin, publicOnly 
 
       if (insertError) {
         console.error("フォルダの作成に失敗", insertError);
-        setFolderError(`作成に失敗しました．${insertError.message}`);
+        setFolderError(isCreationRestrictedError(insertError)
+          ? CREATION_RESTRICTED_MESSAGE
+          : `作成に失敗しました．${insertError.message}`);
         return;
       }
 
@@ -928,7 +978,13 @@ export default function MapList({ currentUser, authChecked, isAdmin, publicOnly 
     return (
       <div className="h-full overflow-auto px-4 py-10 sm:py-16">
         <div className="mx-auto w-full max-w-sm">
-          <h2 className="text-xl font-bold text-ink">ログイン</h2>
+          <div className="flex items-center justify-between gap-3">
+            <h2 className="text-xl font-bold text-ink">ログイン</h2>
+            <Link to="/how-to-use" className="btn btn-sm">
+              使い方
+              <Icon name="chevronRight" />
+            </Link>
+          </div>
           <p className="mt-2 text-sm leading-relaxed text-sub">
             画像を地図にして、気になる場所にピンとメモを残せます。マップを作る・保存するにはログインしてください。
           </p>
@@ -1357,25 +1413,25 @@ export default function MapList({ currentUser, authChecked, isAdmin, publicOnly 
                   // フォルダのカードと同じく，白い枠のどこを押してもマップを開く（タイトルのリンクを枠いっぱいに広げている）
                   className={`group relative flex rounded-xl border border-line bg-surface transition-colors hover:bg-paper sm:flex-col ${openMenu === `map-${map.id}` ? "z-30" : "z-0"}`}
                 >
-                  <Link
-                    to={`/maps/${map.id}`}
-                    tabIndex={-1}
-                    aria-hidden="true"
-                    // 角丸はカードの枠（1px）の内側に合わせて，カードの角丸より1px小さくする（同じ値だと角に隙間が見える）．
-                    // 角は1つずつ指定する（スマホは左上・左下，広い画面は左上・右上）．rounded-l と rounded-t のように
-                    // 2つの角をまとめて指定すると，両方に含まれる左上を後から書かれた方が上書きし，左上だけ角丸が消えてしまう．
-                    // isolate：画像のフェードなどで画像が別の描画層になっても，角丸の外側をきちんと切り取らせるため．
-                    // 中のサムネイル（画像・読み込み中の面）も rounded-[inherit] で同じ角丸を受け継ぐ．
-                    className="isolate block w-24 shrink-0 overflow-hidden rounded-tl-[calc(var(--radius-xl)-1px)] rounded-bl-[calc(var(--radius-xl)-1px)] bg-paper sm:w-full sm:rounded-bl-none sm:rounded-tr-[calc(var(--radius-xl)-1px)]"
-                  >
-                    {map.image_url ? (
-                      <MapThumbnail map={map} />
-                    ) : (
-                      <div className="grid h-full min-h-20 place-items-center text-faint sm:h-36">
-                        <Icon name="map" className="size-6" />
-                      </div>
-                    )}
-                  </Link>
+                  {isTileMap(map) ? (
+                    <TileMapThumbnail map={map} />
+                  ) : (
+                    <Link
+                      to={`/maps/${map.id}`}
+                      tabIndex={-1}
+                      aria-hidden="true"
+                      // 画像がフェードしている間も、サムネイルの角丸からはみ出さないようにする。
+                      className={`${MAP_THUMBNAIL_CLASS} isolate block`}
+                    >
+                      {map.image_url ? (
+                        <MapThumbnail map={map} />
+                      ) : (
+                        <div className="grid h-full min-h-20 place-items-center text-faint sm:h-36">
+                          <Icon name="map" className="size-6" />
+                        </div>
+                      )}
+                    </Link>
+                  )}
 
                   {/*
                     カードの本文は2段．
