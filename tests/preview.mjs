@@ -20,9 +20,8 @@ const ownMap = "10000000-0000-4000-8000-000000000003";
 const unlisted = "10000000-0000-4000-8000-000000000004";
 const load = (path) => readFile(new URL(path, import.meta.url), "utf8");
 await db.exec(await load("./fixtures/map-access-schema.sql"));
-// 本物の Supabase にある管理用のロール．予算・タグの SQL が権限を付けるので，架空の DB にも作っておく
-await db.exec("create role service_role");
 await db.exec(`
+  -- 予算・タグなどのマイグレーションが権限を設定するため、Supabase と同じロールを用意する。
   create role service_role bypassrls;
   alter table auth.users add column email text, add column created_at timestamptz default now();
   create table auth.identities (
