@@ -27,17 +27,24 @@ export function formatMarkCount(pin, kind) {
 }
 
 /**
- * ランキングの順に並べる．人数が 0 のピンは出さない．
- * 同じ人数なら，もう一方の人数が多い順（「行った人も多い店」を上に），それも同じならタイトル順．
+ * DB が決めた順のまま上位を表示する．同票はもう一方の人数，タイトル，ID の順で決める．
  */
-export function rankPins(pins, kind) {
+export function fetchRankedPins(client, { kind, priceRange, category, signal }) {
   const other = kind === "want" ? "been" : "want";
-  return pins
-    .filter((pin) => pin.kind !== "button" && markCount(pin, kind) > 0)
-    .toSorted((a, b) =>
-      markCount(b, kind) - markCount(a, kind)
-      || markCount(b, other) - markCount(a, other)
-      || String(a.title ?? "").localeCompare(String(b.title ?? ""), "ja"));
+  let query = client
+    .from("pins")
+    .select("id, title, map_id, kind, category, price_range, want_count, been_count")
+    .neq("kind", "button")
+    .gt(`${kind}_count`, 0)
+    .order(`${kind}_count`, { ascending: false })
+    .order(`${other}_count`, { ascending: false })
+    .order("title", { ascending: true })
+    .order("id", { ascending: true })
+    .limit(RANKING_LIMIT)
+    .abortSignal(signal);
+  if (priceRange) query = query.eq("price_range", priceRange);
+  if (category) query = query.eq("category", category);
+  return query;
 }
 
 /**

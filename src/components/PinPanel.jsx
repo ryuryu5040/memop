@@ -76,6 +76,8 @@ export function PinPanel({
   ratingSaving = false,
   // 「行ってみたい」「行った」．myMarks は自分が押している種類の Set．人数の列がない（SQL 未適用）ときは出さない
   myMarks = null,
+  marksStatus = "loading",
+  onReloadMarks,
   onToggleMark,
   markSaving = false,
 }) {
@@ -1004,7 +1006,7 @@ export function PinPanel({
             {pin.kind !== "button" && "want_count" in pin && (
               <div className="mb-3 flex flex-wrap gap-2">
                 {Object.entries(MARK_KINDS).map(([kind, { label, icon }]) => {
-                  const pressed = Boolean(myMarks?.has(kind));
+                  const pressed = marksStatus === "ready" ? Boolean(myMarks?.has(kind)) : undefined;
                   const text = (
                     <>
                       <Icon name={icon} className="size-4" />
@@ -1017,7 +1019,7 @@ export function PinPanel({
                       key={kind}
                       type="button"
                       aria-pressed={pressed}
-                      disabled={markSaving}
+                      disabled={marksStatus !== "ready" || markSaving}
                       onClick={() => onToggleMark?.(kind)}
                       className={`inline-flex min-h-10 items-center gap-1.5 rounded-full border px-3 text-sm transition disabled:opacity-60 ${pressed
                         ? "border-accent bg-accent-soft font-bold text-accent-strong"
@@ -1031,6 +1033,15 @@ export function PinPanel({
                     </span>
                   );
                 })}
+                {currentUserId && marksStatus === "loading" && (
+                  <p role="status" className="basis-full text-xs text-sub">自分の記録を読み込み中…</p>
+                )}
+                {currentUserId && marksStatus === "error" && (
+                  <div className="flex basis-full flex-wrap items-center gap-2">
+                    <p role="status" className="text-xs text-sub">自分の記録を読み込めませんでした。</p>
+                    <button type="button" className="btn btn-sm" onClick={onReloadMarks}>再読み込み</button>
+                  </div>
+                )}
               </div>
             )}
 

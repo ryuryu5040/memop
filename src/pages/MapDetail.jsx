@@ -191,6 +191,7 @@ export default function MapDetail({ currentUser, isAdmin }) {
   const [ratingsReloadToken, setRatingsReloadToken] = useState(0);
   // 自分が押した「行ってみたい」「行った」（ピンの id → 種類の Set）．ほかの人の記録は DB から読めない
   const [myMarks, setMyMarks] = useState(() => new Map());
+  const [marksLoad, setMarksLoad] = useState(null);
   const [markSavingPinId, setMarkSavingPinId] = useState(null);
   const markWriteCountRef = useRef(0);
   const [marksReloadToken, setMarksReloadToken] = useState(0);
@@ -198,6 +199,9 @@ export default function MapDetail({ currentUser, isAdmin }) {
   const markablePinIds = currentUserId
     ? pins.filter((pin) => pin.kind !== "button" && "want_count" in pin).map((pin) => pin.id).join(",")
     : "";
+  const marksStatus = marksLoad?.pinIds !== markablePinIds
+    ? "loading"
+    : marksLoad.error ? "error" : "ready";
   // 自分の評価を読み込む対象のピン．評価の合計が変わるたびに読み直さないよう，id の並びだけで判断する
   const ratablePinIds = ratingEnabled && currentUserId
     ? pins.filter((pin) => pin.kind !== "button").map((pin) => pin.id).join(",")
@@ -1153,7 +1157,7 @@ export default function MapDetail({ currentUser, isAdmin }) {
       const loadError = results.find((result) => result.error)?.error;
       if (loadError) {
         if (!isPinMarkUnavailableError(loadError)) console.error("自分の「行ってみたい」「行った」の読み込みに失敗", loadError);
-        setMyMarks(new Map());
+        setMarksLoad({ pinIds: markablePinIds, error: true });
         return;
       }
       const next = new Map();
@@ -1162,13 +1166,19 @@ export default function MapDetail({ currentUser, isAdmin }) {
         next.get(row.pin_id).add(row.kind);
       }
       setMyMarks(next);
+      setMarksLoad({ pinIds: markablePinIds, error: false });
     })();
     return () => controller.abort();
   }, [markablePinIds, marksReloadToken]);
 
+  function reloadMyMarks() {
+    setMarksLoad(null);
+    setMarksReloadToken((token) => token + 1);
+  }
+
   /** 自分の「行ってみたい」「行った」を押す・取り消す */
   async function handleToggleMark(pinId, kind) {
-    if (!currentUserId || markSavingPinId) return;
+    if (!currentUserId || marksStatus !== "ready" || markSavingPinId) return;
     const on = !myMarks.get(pinId)?.has(kind);
 
     setMarkSavingPinId(pinId);
@@ -2249,6 +2259,8 @@ export default function MapDetail({ currentUser, isAdmin }) {
             onRate={(rating) => handleRatePin(selectedPin.id, rating)}
             ratingSaving={ratingSavingPinId !== null && ratingSavingPinId === selectedPin.id}
             myMarks={myMarks.get(selectedPin.id) ?? null}
+            marksStatus={marksStatus}
+            onReloadMarks={reloadMyMarks}
             onToggleMark={(kind) => handleToggleMark(selectedPin.id, kind)}
             markSaving={markSavingPinId !== null && markSavingPinId === selectedPin.id}
           />

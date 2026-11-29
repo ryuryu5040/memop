@@ -2,13 +2,14 @@ import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { PGlite } from "@electric-sql/pglite";
+import { createClient } from "@supabase/supabase-js";
 import {
   MARK_KINDS,
   RANKING_LIMIT,
+  fetchRankedPins,
   formatMarkCount,
   isPinMarkUnavailableError,
   markCount,
-  rankPins,
   toggleMyMark,
 } from "../src/lib/pinMarks.js";
 
@@ -24,24 +25,37 @@ test("人数を読み，表示用の文字にする", () => {
   assert.equal(RANKING_LIMIT, 20);
 });
 
-test("ランキングは人数の多い順．同じならもう一方の人数，それも同じならタイトル順", () => {
+test("ランキングはDBで並びと上位20件を決め，結果の順序を保つ", async () => {
   const pins = [
-    { id: "a", title: "い", want_count: 5, been_count: 1 },
-    { id: "b", title: "あ", want_count: 5, been_count: 1 },
-    { id: "c", title: "う", want_count: 5, been_count: 4 },
-    { id: "d", title: "え", want_count: 9, been_count: 0 },
-    { id: "e", title: "お", want_count: 0, been_count: 9 },
+    { id: "a", title: "た", want_count: 5, been_count: 1 },
+    { id: "b", title: "ア", want_count: 5, been_count: 1 },
   ];
-  assert.deepEqual(rankPins(pins, "want").map((pin) => pin.id), ["d", "c", "b", "a"], "0 人は出さない");
-  assert.deepEqual(rankPins(pins, "been").map((pin) => pin.id), ["e", "c", "b", "a"]);
-});
+  const requests = [];
+  const client = createClient("https://fixture.example", "fixture-key", {
+    auth: { persistSession: false, autoRefreshToken: false },
+    global: {
+      fetch: async (url) => {
+        requests.push(new URL(url).searchParams);
+        return Response.json(pins);
+      },
+    },
+  });
+  const { signal } = new AbortController();
+  const { data, error } = await fetchRankedPins(client, { kind: "want", priceRange: "under_1000", category: "food", signal });
+  assert.equal(error, null);
+  assert.deepEqual(data, pins);
+  assert.equal(requests[0].get("order"), "want_count.desc,been_count.desc,title.asc,id.asc");
+  assert.equal(requests[0].get("limit"), String(RANKING_LIMIT));
+  assert.equal(requests[0].get("want_count"), "gt.0");
+  assert.equal(requests[0].get("kind"), "neq.button");
+  assert.equal(requests[0].get("price_range"), "eq.under_1000");
+  assert.equal(requests[0].get("category"), "eq.food");
 
-test("あとからマップ移動のボタンに変えたピンは，人数が残っていてもランキングに出さない", () => {
-  const pins = [
-    { id: "place", title: "店", kind: "pin", want_count: 2, been_count: 0 },
-    { id: "button", title: "移動", kind: "button", want_count: 5, been_count: 0 },
-  ];
-  assert.deepEqual(rankPins(pins, "want").map((pin) => pin.id), ["place"]);
+  await fetchRankedPins(client, { kind: "been", signal });
+  assert.equal(requests[1].get("order"), "been_count.desc,want_count.desc,title.asc,id.asc");
+  assert.equal(requests[1].get("been_count"), "gt.0");
+  assert.equal(requests[1].has("price_range"), false);
+  assert.equal(requests[1].has("category"), false);
 });
 
 /** supabase.from("pin_marks") の代わり．呼ばれた操作を記録し，用意した結果を順に返す */

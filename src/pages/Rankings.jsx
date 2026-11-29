@@ -6,7 +6,7 @@ import Icon from "../components/Icon.jsx";
 import Loading from "../components/Loading.jsx";
 import { PIN_CATEGORIES } from "../lib/pinCategories.js";
 import { PRICE_RANGES, formatPriceRange } from "../lib/pinPriceTags.js";
-import { MARK_KINDS, RANKING_LIMIT, isPinMarkUnavailableError, markCount, rankPins } from "../lib/pinMarks.js";
+import { MARK_KINDS, RANKING_LIMIT, fetchRankedPins, isPinMarkUnavailableError, markCount } from "../lib/pinMarks.js";
 
 /**
  * 「行ってみたい」「行った」のランキング（全体）．
@@ -29,22 +29,10 @@ export default function Rankings({ currentUser, authChecked }) {
   useEffect(() => {
     if (!userId) return;
     const controller = new AbortController();
-    const other = kind === "want" ? "been" : "want";
     (async () => {
-      let query = supabase
-        .from("pins")
-        .select("id, title, map_id, kind, category, price_range, want_count, been_count")
-        // あとからマップ移動のボタンに変えたピンは，人数が残っていても出さない
-        .neq("kind", "button")
-        .gt(`${kind}_count`, 0)
-        .order(`${kind}_count`, { ascending: false })
-        .order(`${other}_count`, { ascending: false })
-        .order("title")
-        .limit(RANKING_LIMIT)
-        .abortSignal(controller.signal);
-      if (priceRange) query = query.eq("price_range", priceRange);
-      if (category) query = query.eq("category", category);
-      const { data: pins, error: pinsError } = await query;
+      const { data: pins, error: pinsError } = await fetchRankedPins(supabase, {
+        kind, priceRange, category, signal: controller.signal,
+      });
       if (controller.signal.aborted) return;
       if (pinsError) {
         console.error("ランキングの読み込みに失敗", pinsError);
@@ -62,7 +50,7 @@ export default function Rankings({ currentUser, authChecked }) {
         if (controller.signal.aborted) return;
         for (const map of maps ?? []) mapTitles.set(map.id, map.title);
       }
-      setResult({ key, pins: rankPins(pins, kind), mapTitles, error: "" });
+      setResult({ key, pins, mapTitles, error: "" });
     })();
     return () => controller.abort();
   }, [userId, key, kind, priceRange, category]);
