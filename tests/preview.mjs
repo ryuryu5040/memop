@@ -20,6 +20,8 @@ const ownMap = "10000000-0000-4000-8000-000000000003";
 const unlisted = "10000000-0000-4000-8000-000000000004";
 const load = (path) => readFile(new URL(path, import.meta.url), "utf8");
 await db.exec(await load("./fixtures/map-access-schema.sql"));
+// 本物の Supabase にある管理用のロール．予算・タグの SQL が権限を付けるので，架空の DB にも作っておく
+await db.exec("create role service_role");
 await db.exec(`
   create role service_role bypassrls;
   alter table auth.users add column email text, add column created_at timestamptz default now();
@@ -109,6 +111,16 @@ await db.exec(await load("../supabase/migrations/20261129072449_user_display_nam
 await db.exec(await load("../supabase/migrations/20261129073903_admin_user_display_names.sql"));
 await db.exec(await load("../supabase/migrations/20261129074753_user_creation_restrictions.sql"));
 await db.query("insert into public.user_display_names(user_id, display_name) values ($1, 'サンプル管理者')", [admin]);
+
+// 予算とこだわりタグ．「豊洲ランチ」のいくつかのピンに付けておき，絞り込みを試せるようにする．
+await db.exec(await load("../supabase/migrations/20261130000000_pin_price_tags.sql"));
+for (const [title,priceRange,tags] of [
+  ["駅前のラーメン屋","under_1000",["solo","cashless"]],
+  ["角のカフェ","1000_3000",["solo","takeout","non_smoking"]],
+  ["コンビニ","under_1000",["takeout","cashless"]],
+]) {
+  await db.query("update public.pins set price_range=$2, tags=$3 where map_id=$1 and title=$4",[mapA,priceRange,tags,title]);
+}
 
 // ポートは環境変数で変えられる（すでに別の確認用サーバーが動いているときに使う）．
 const uiPort=Number(process.env.PREVIEW_UI_PORT??4179);
