@@ -13,8 +13,10 @@ import AdminMaps from "./pages/AdminMaps.jsx";
 import AdminFolders from "./pages/AdminFolders.jsx";
 import AdminUsers from "./pages/AdminUsers.jsx";
 import AdminComments from "./pages/AdminComments.jsx";
+import ProfileSettings from "./pages/ProfileSettings.jsx";
 import Loading from "./components/Loading.jsx";
 import { useMapAccess } from "./lib/mapAccess.js";
+import { useOwnDisplayName } from "./lib/userDisplayNames.js";
 import AuthButton from "./components/AuthButton.jsx";
 import Icon from "./components/Icon.jsx";
 import ToastHost from "./components/Toast.jsx";
@@ -45,6 +47,7 @@ export default function App() {
   const mapShareToken = searchParams.get("share");
   const linkedUserId = searchParams.get("user")?.toLowerCase() ?? null;
   const { currentUser, authChecked, roleChecked, isAdmin, refreshRole } = useMapAccess();
+  const displayNameSettings = useOwnDisplayName(currentUser?.id);
   // スマホでキーボードが出ている間，下に固定した入力欄やボタンが隠れないよう高さを合わせる
   useKeyboardViewport();
   // マップ詳細（/maps/:id）かどうか．スマホでは地図を広く見せたいので，このヘッダーを出さない．
@@ -105,12 +108,20 @@ export default function App() {
       <ToastHost />
       {/* 共通ヘッダーのメニューを各ページの見出しより手前に出す。 */}
       <header className={`relative z-45 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 border-b border-line bg-surface px-4 py-2 sm:gap-x-3 sm:px-6 ${isMapDetail ? "max-sm:hidden" : ""}`}>
-        <Link
-          to="/"
-          className="mr-auto shrink-0 whitespace-nowrap py-1 text-xl font-black tracking-tight text-rose-400 sm:text-2xl"
-        >
-          めもっぷ
-        </Link>
+        <div className="mr-auto flex shrink-0 items-center gap-1">
+          <Link
+            to="/"
+            className="whitespace-nowrap py-1 text-xl font-black tracking-tight text-rose-400 sm:text-2xl"
+          >
+            めもっぷ
+          </Link>
+          <Link
+            to="/how-to-use"
+            className="whitespace-nowrap rounded-lg px-1.5 py-2 text-xs text-sub hover:bg-ink/5 hover:text-ink"
+          >
+            使い方
+          </Link>
+        </div>
 
         {/* 管理者向けの移動先．スマホでは2段目に回し，はみ出す分は横スクロールで見せる． */}
         {isAdmin && (
@@ -141,7 +152,7 @@ export default function App() {
             新しいマップ
           </button>
         )}
-        
+
         {/* ランキングはログインしている人だけに見せる．
             スマホの幅ではヘッダーが 2 段にならないよう，文字を隠してアイコンだけにする（読み上げ用の名前は残す） */}
         {currentUser && (
@@ -156,15 +167,10 @@ export default function App() {
           </Link>
         )}
 
-        <Link
-          to="/how-to-use"
-          className="shrink-0 rounded-lg px-3 py-2 text-sm text-sub hover:bg-ink/5 hover:text-ink"
-        >
-          使い方
-        </Link>
-
         {/* 未ログインのトップは画面中央にログイン欄があるので，ヘッダーには重ねて出さない */}
-        {!(authChecked && !currentUser && location.pathname === "/") && <AuthButton />}
+        {!(authChecked && !currentUser && location.pathname === "/") && (
+          <AuthButton profile={displayNameSettings.profile} />
+        )}
       </header>
 
       <main className="min-h-0 min-w-0 flex-1 overflow-x-hidden">
@@ -176,12 +182,24 @@ export default function App() {
           <Route path="/folders/:folderId" element={mapList} />
           <Route path="/maps/new" element={authChecked ? mapCreationPage : <Loading />} />
           <Route
+            path="/settings/profile"
+            element={(
+              <ProfileSettings
+                key={currentUser?.id}
+                currentUser={currentUser}
+                authChecked={authChecked}
+                displayNameSettings={displayNameSettings}
+              />
+            )}
+          />
+          <Route
             path="/maps/:id"
             element={authChecked ? (
               <MapDetail
                 key={JSON.stringify([accessKey, location.pathname, linkedPinId, mapShareToken])}
                 currentUser={currentUser}
                 isAdmin={isAdmin}
+                profile={displayNameSettings.profile}
               />
             ) : <Loading />}
           />

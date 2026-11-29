@@ -57,16 +57,6 @@ export function canRatePin(map, pin) {
 }
 
 /**
- * id の一覧を size 件ずつに分ける．
- * 自分の評価を「pin_id がこの中のどれか」で読むとき，ピンが多いマップでも URL が長くなりすぎないようにする．
- */
-export function chunkIds(ids, size) {
-  const chunks = [];
-  for (let start = 0; start < ids.length; start += size) chunks.push(ids.slice(start, start + size));
-  return chunks;
-}
-
-/**
  * リアルタイムで届いたピンの更新を，手元のピンに重ねる．
  * 評価が変わるとピンの合計と件数だけが更新され，Supabase は変わっていない長い列（メモなど）を
  * 送ってこないことがあるので，届かなかった列は手元の値を残す．

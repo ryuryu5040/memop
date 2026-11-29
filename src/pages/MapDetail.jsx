@@ -37,6 +37,8 @@ import AuthButton from "../components/AuthButton.jsx";
 import { showToast } from "../lib/toast.js";
 import AddressPinSettingsPanel from "../components/AddressPinSettingsPanel.jsx";
 import AddressPinPlacer from "../components/AddressPinPlacer.jsx";
+import { chunkIds } from "../lib/chunkIds.js";
+import { CREATION_RESTRICTED_MESSAGE, isCreationRestrictedError } from "../lib/creationRestrictions.js";
 import {
   ADDRESS_PIN_UNAVAILABLE_MESSAGE,
   fitLandmarkTransform,
@@ -49,7 +51,6 @@ import {
 import {
   PIN_RATING_UNAVAILABLE_MESSAGE,
   canRatePin,
-  chunkIds,
   formatRatingAverage,
   isPinRatingUnavailableError,
   isRatingEnabled,
@@ -99,7 +100,7 @@ function pinSaveErrorMessage(error, action) {
  * 画像をクリックすると新しいピンを作れるようにする．
  */
 
-export default function MapDetail({ currentUser, isAdmin }) {
+export default function MapDetail({ currentUser, isAdmin, profile }) {
   const currentUserId = currentUser?.id;
   // /maps/:id の :id を取得する
   const { id } = useParams();
@@ -1345,7 +1346,9 @@ export default function MapDetail({ currentUser, isAdmin }) {
 
       if (insertError) {
         console.error("ピンの保存に失敗", insertError);
-        setPinError(pinSaveErrorMessage(insertError, "保存"));
+        setPinError(isCreationRestrictedError(insertError)
+          ? CREATION_RESTRICTED_MESSAGE
+          : pinSaveErrorMessage(insertError, "保存"));
         return;
       }
 
@@ -1778,7 +1781,7 @@ export default function MapDetail({ currentUser, isAdmin }) {
 
                 {/* スマホでは共通ヘッダーを出さないので，ログイン・ログアウトをここに置く */}
                 <div className="sm:hidden">
-                  <AuthButton />
+                  <AuthButton profile={profile} />
                 </div>
               </div>
 

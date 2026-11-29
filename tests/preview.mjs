@@ -8,25 +8,51 @@ import { createServer } from "vite";
 const db = new PGlite();
 const owner = "00000000-0000-4000-8000-000000000001";
 const viewer = "00000000-0000-4000-8000-000000000002";
+const admin = "00000000-0000-4000-8000-000000000003";
+const demoEmails = {
+  [owner]: "owner@example.test",
+  [viewer]: "viewer@example.test",
+  [admin]: "admin@example.test",
+};
 const mapA = "10000000-0000-4000-8000-000000000001";
 const mapB = "10000000-0000-4000-8000-000000000002";
 const ownMap = "10000000-0000-4000-8000-000000000003";
 const unlisted = "10000000-0000-4000-8000-000000000004";
 const load = (path) => readFile(new URL(path, import.meta.url), "utf8");
 await db.exec(await load("./fixtures/map-access-schema.sql"));
-// 本物の Supabase にある管理用のロール．予算・タグの SQL が権限を付けるので，架空の DB にも作っておく
-await db.exec("create role service_role");
 await db.exec(`
+  -- 予算・タグなどのマイグレーションが権限を設定するため、Supabase と同じロールを用意する。
+  create role service_role bypassrls;
+  alter table auth.users add column email text, add column created_at timestamptz default now();
+  create table auth.identities (
+    id uuid primary key default gen_random_uuid(),
+    user_id uuid not null references auth.users(id),
+    provider text not null,
+    identity_data jsonb not null,
+    created_at timestamptz default now()
+  );
+  create table public.map_administrators (user_id uuid primary key references auth.users(id));
   alter table public.pins add column x real default .5, add column y real default .5,
     add column content text default '', add column pin_type text default 'restaurant',
     add column kind text default 'pin', add column link_map_id uuid, add column tabelog_url text,
     add column creator_username text;
-  create table public.folders (id uuid primary key, name text, user_id uuid, parent_folder_id uuid);
+  create table public.folders (id uuid primary key default gen_random_uuid(), name text, user_id uuid, parent_folder_id uuid);
   create table public.saved_folders (folder_id uuid, user_id uuid);
+  alter table public.folders enable row level security;
+  create policy folders_read on public.folders for select to anon, authenticated using (true);
+  create policy folders_insert on public.folders for insert to authenticated with check (user_id = (select auth.uid()));
   grant select on public.folders to anon, authenticated;
+  grant insert on public.folders to authenticated;
   grant select on public.saved_folders to authenticated;
 `);
-await db.query("insert into auth.users(id) values ($1),($2)",[owner,viewer]);
+await db.query("insert into auth.users(id,email,is_admin) values ($1,$2,false),($3,$4,false),($5,$6,true)",
+  [owner,demoEmails[owner],viewer,demoEmails[viewer],admin,demoEmails[admin]]);
+await db.query("insert into public.map_administrators(user_id) values ($1)", [admin]);
+await db.query(`
+  insert into auth.identities(user_id,provider,identity_data) values
+    ($1,'github','{"user_name":"sample-github"}'),
+    ($2,'google','{"name":"Google サンプル"}')
+`, [owner,viewer]);
 await db.exec(await load("../docs/sql/20261124082657_map_share_scope_prepare.sql"));
 await db.exec("update private.map_share_settings set enforced=true");
 await db.exec(await load("../supabase/migrations/20261124085317_public_map_visibility.sql"));
@@ -80,6 +106,10 @@ await db.query("update public.maps set address_pin_enabled=true, address_landmar
 await db.exec(await load("../supabase/migrations/20261129000000_pin_ratings.sql"));
 await db.query("update public.maps set rating_enabled=true where id in ($1,$2)",[mapA,tileMap]);
 await db.query("insert into public.pin_ratings(pin_id,user_id,rating) select id,$1,4.5 from public.pins where map_id in ($2,$3) and title in ('駅前のラーメン屋','豊洲駅')",[owner,mapA,tileMap]);
+await db.exec(await load("../supabase/migrations/20261129072449_user_display_names.sql"));
+await db.exec(await load("../supabase/migrations/20261129073903_admin_user_display_names.sql"));
+await db.exec(await load("../supabase/migrations/20261129074753_user_creation_restrictions.sql"));
+await db.query("insert into public.user_display_names(user_id, display_name) values ($1, 'サンプル管理者')", [admin]);
 
 // 予算とこだわりタグ．「豊洲ランチ」のいくつかのピンに付けておき，絞り込みを試せるようにする．
 await db.exec(await load("../supabase/migrations/20261130000000_pin_price_tags.sql"));
@@ -120,8 +150,8 @@ function getUserId(req) {
   try { return JSON.parse(Buffer.from(req.headers.authorization.split(" ")[1].split(".")[1],"base64url")).sub; }
   catch { return null; }
 }
-function user(id) { return {id,aud:"authenticated",email:id===owner?"owner@example.test":"viewer@example.test",app_metadata:{provider:"email"},user_metadata:{},created_at:new Date().toISOString()}; }
-const tables=new Set(["maps","pins","pin_comments","saved_maps","folders","saved_folders","pin_ratings","pin_marks"]);
+function user(id) { return {id,aud:"authenticated",email:demoEmails[id],app_metadata:{provider:"email"},user_metadata:{},created_at:new Date().toISOString()}; }
+const tables=new Set(["maps","pins","pin_comments","saved_maps","folders","saved_folders","pin_ratings","pin_marks","user_display_names","user_creation_restrictions"]);
 const ident=(value)=>{if(!/^[a-z_]+$/.test(value))throw Error("invalid column");return '"'+value+'"';};
 
 const api=http.createServer(async (req,res)=>{
@@ -131,15 +161,17 @@ const api=http.createServer(async (req,res)=>{
   if(req.method==="OPTIONS") {res.writeHead(204);res.end();return;}
   const url=new URL(req.url,apiOrigin);
   if(url.pathname.startsWith("/login/")||url.pathname==="/auth/v1/authorize") {
-    const id=url.pathname.endsWith("owner")?owner:viewer;
-    res.writeHead(302,{Location:`${uiOrigin}/#access_token=${jwt(id)}&refresh_token=fixture&expires_in=3600&token_type=bearer`});res.end();return;
+    const adminLogin=url.pathname==="/login/admin";
+    const id=adminLogin?admin:url.pathname.endsWith("owner")?owner:viewer;
+    const destination=adminLogin?"/admin/users":"/";
+    res.writeHead(302,{Location:`${uiOrigin}${destination}#access_token=${jwt(id)}&refresh_token=fixture&expires_in=3600&token_type=bearer`});res.end();return;
   }
   const userId=getUserId(req);
   if(url.pathname==="/auth/v1/user") {res.setHeader("Content-Type","application/json");res.end(JSON.stringify(user(userId)));return;}
   if(url.pathname==="/auth/v1/logout") {res.end("{}");return;}
   if(url.pathname==="/") {
     const share=(await db.query("select token from private.map_share_tokens where map_id=$1",[unlisted])).rows[0].token;
-    res.setHeader("Content-Type","text/html; charset=utf-8");res.end(`<h1>ローカル動作確認</h1><a href="${uiOrigin}">未ログインのTOP</a><p><a href="/login/viewer">閲覧ユーザーでログイン</a></p><p><a href="/login/owner">作成者でログイン</a></p><p><a href="${uiOrigin}/maps/${unlisted}?share=${share}">URL限定公開の共有リンク</a></p>`);return;
+    res.setHeader("Content-Type","text/html; charset=utf-8");res.end(`<h1>ローカル動作確認</h1><a href="${uiOrigin}">未ログインのTOP</a><p><a href="/login/viewer">閲覧ユーザーでログイン</a></p><p><a href="/login/owner">作成者でログイン</a></p><p><a href="/login/admin">管理者でログイン</a></p><p><a href="${uiOrigin}/maps/${unlisted}?share=${share}">URL限定公開の共有リンク</a></p>`);return;
   }
   let body="";for await(const chunk of req)body+=chunk;
   const data=body?JSON.parse(body):{};
@@ -150,7 +182,15 @@ const api=http.createServer(async (req,res)=>{
       await tx.query("select set_config('request.headers',$1,true)",[JSON.stringify(req.headers)]);
       if(url.pathname.startsWith("/rest/v1/rpc/")) {
         const name=url.pathname.split("/").pop();
-        if(name==="is_map_admin")return false;
+        if(name==="is_map_admin")return (await tx.query("select public.is_map_admin() value")).rows[0].value;
+        if(name==="admin_list_users")return (await tx.query(
+          "select * from public.admin_list_users($1,$2)", [data.page_offset,data.page_limit])).rows;
+        if(name==="admin_list_users_at_user")return (await tx.query(
+          "select * from public.admin_list_users_at_user($1,$2)", [data.target_user_id,data.page_size])).rows;
+        if(name==="admin_set_creation_restriction") {
+          await tx.query("select public.admin_set_creation_restriction($1,$2)", [data.target_user_id,data.restrict_creation]);
+          return null;
+        }
         if(name==="accept_map_share_link")return (await tx.query("select public.accept_map_share_link($1,$2) value",[data.target_map_id,data.share_token])).rows[0].value;
         if(name==="get_map_share_token")return (await tx.query("select public.get_map_share_token($1) value",[data.target_map_id])).rows[0].value;
         return [];
@@ -186,6 +226,9 @@ const api=http.createServer(async (req,res)=>{
       } else if(req.method==="POST") {
         const keys=Object.keys(data);query=`insert into public.${ident(table)} (${keys.map(ident)}) values (${keys.map(k=>val(data[k]))})`;
         if(table==="saved_maps")query+=" on conflict do nothing";
+        if(table==="user_display_names"&&url.searchParams.get("on_conflict")==="user_id") {
+          query+=" on conflict (user_id) do update set display_name=excluded.display_name";
+        }
         query+=" returning *";
       } else if(req.method==="DELETE")query=`delete from public.${ident(table)}${where} returning *`;
       else if(req.method==="PATCH")query=`update public.${ident(table)} set ${Object.keys(data).map(k=>ident(k)+"="+val(data[k]))}${where} returning *`;

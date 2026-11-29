@@ -65,12 +65,9 @@ export default function HowToUse() {
         </section>
       </div>
 
-      <div className="mt-8 flex flex-wrap gap-3">
+      <div className="mt-8">
         <Link to="/" className="btn btn-primary">
-          地図一覧へ戻る
-        </Link>
-        <Link to="/maps/new" className="btn">
-          地図を作成する
+          戻る
         </Link>
       </div>
     </div>
