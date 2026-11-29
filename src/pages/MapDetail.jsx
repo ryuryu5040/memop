@@ -57,16 +57,35 @@ import {
   mergePinUpdate,
   saveMyRating,
 } from "../lib/pinRatings.js";
+import {
+  PIN_PRICE_TAGS_UNAVAILABLE_MESSAGE,
+  PIN_TAGS,
+  PRICE_RANGES,
+  formatPriceRange,
+  isPinPriceTagsColumnMissingError,
+  matchesPriceFilter,
+  matchesTagFilter,
+  normalizeTags,
+  visibleFilterOptions,
+} from "../lib/pinPriceTags.js";
 
 const MAP_BUTTON_FILTER = "kind:button";
 
 // 地図のマップの表示部品．Leaflet を含むので，地図のマップを開いたときだけ読み込む
 const TileMapView = lazy(() => import("../components/TileMapView.jsx"));
 
+/** 絞り込みの予算・こだわりのボタンの見た目（押しているかどうか） */
+function filterChipClassName(selected) {
+  return `min-h-9 rounded-full border px-3 py-1 text-xs transition ${selected
+    ? "border-accent bg-accent-soft font-bold text-accent-strong"
+    : "border-line bg-surface text-ink hover:bg-ink/5"}`;
+}
+
 /** ピンの保存・更新に失敗したときの文言．SQL 未適用で列が無いときは，空欄にすれば保存できると案内する */
 function pinSaveErrorMessage(error, action) {
   if (isTabelogColumnMissingError(error)) return TABELOG_URL_UNAVAILABLE_MESSAGE;
   if (isPinCategoryColumnMissingError(error)) return PIN_CATEGORY_UNAVAILABLE_MESSAGE;
+  if (isPinPriceTagsColumnMissingError(error)) return PIN_PRICE_TAGS_UNAVAILABLE_MESSAGE;
   return `${action}に失敗しました．${error.message}`;
 }
 
@@ -338,6 +357,16 @@ export default function MapDetail({ currentUser, isAdmin }) {
     });
   const hasUncategorizedPins = placePins.some((pin) => !formatPinCategory(pin));
   const categoryFilterActive = placePins.some((pin) => isPinCategoryHidden(pin, hiddenCategoryKeys));
+  // 予算（選んだもののどれか）とこだわり（選んだものすべて）の絞り込み．何も選んでいなければすべて表示
+  const [selectedPriceRanges, setSelectedPriceRanges] = useState(() => new Set());
+  const [requiredTags, setRequiredTags] = useState(() => new Set());
+  // このマップで使われている予算・タグだけを絞り込みに出す（カテゴリと同じ）
+  // 選んだままの値は，使われなくなっても残す（ボタンが消えて解除できなくなるのを防ぐ）
+  const usedPriceRanges = visibleFilterOptions(
+    PRICE_RANGES, new Set(placePins.map((pin) => pin.price_range)), selectedPriceRanges);
+  const usedTags = visibleFilterOptions(
+    PIN_TAGS, new Set(placePins.flatMap((pin) => pin.tags ?? [])), requiredTags);
+  const priceTagFilterActive = selectedPriceRanges.size > 0 || requiredTags.size > 0;
 
   function toggleHiddenKey(keys, key) {
     const next = new Set(keys);
@@ -367,6 +396,7 @@ export default function MapDetail({ currentUser, isAdmin }) {
     searchQuery.trim() !== "" ||
     showOnlyMyPins ||
     categoryFilterActive ||
+    priceTagFilterActive ||
     availablePinTypes.some((type) => !isTypeEnabled(type.value));
 
   // 表示対象のピンに絞り込む（種類フィルタ × タイトル検索のAND条件）．
@@ -396,7 +426,11 @@ export default function MapDetail({ currentUser, isAdmin }) {
     const isCategoryMatch =
       pin.kind === "button" || !isPinCategoryHidden(pin, hiddenCategoryKeys);
 
-    return isTypeMatch && isTitleMatch && isCreatorMatch && isCategoryMatch;
+    // 予算とこだわりも，マップ移動のボタンには当てない
+    const isPriceTagMatch = pin.kind === "button"
+      || (matchesPriceFilter(pin, selectedPriceRanges) && matchesTagFilter(pin, requiredTags));
+
+    return isTypeMatch && isTitleMatch && isCreatorMatch && isCategoryMatch && isPriceTagMatch;
   });
   const displayPins = visiblePins.map((pin) =>
     isEditingPin && pin.id === selectedPin?.id
@@ -428,6 +462,8 @@ export default function MapDetail({ currentUser, isAdmin }) {
     setShowOnlyMyPins(false);
     setHiddenCategoryKeys(new Set());
     setExpandedCategories(new Set());
+    setSelectedPriceRanges(new Set());
+    setRequiredTags(new Set());
 
     try {
       // 1. mapsテーブルから、URLのIDに一致するマップを取得
@@ -1172,7 +1208,7 @@ export default function MapDetail({ currentUser, isAdmin }) {
     }
   }
 
-  async function handleSavePin({ title, content, pinType, category = null, subcategory = null, kind, linkMapId, tabelogUrl = null, rating = null }) {
+  async function handleSavePin({ title, content, pinType, category = null, subcategory = null, kind, linkMapId, tabelogUrl = null, rating = null, priceRange = null, tags = [] }) {
     if (savingPin || !selectedPin) return;
 
     setSavingPin(true);
@@ -1210,6 +1246,9 @@ export default function MapDetail({ currentUser, isAdmin }) {
           ...(tabelogUrl ? { tabelog_url: tabelogUrl } : {}),
           // カテゴリも選んだときだけ送る．「なし」なら，SQL 未適用の環境でもこれまでどおり保存できる
           ...(category ? { category, subcategory } : {}),
+          // 予算とこだわりタグも，付けたときだけ送る（カテゴリと同じ考え方）
+          ...(priceRange ? { price_range: priceRange } : {}),
+          ...(tags.length > 0 ? { tags: normalizeTags(tags) } : {}),
         })
         .select()
         .single();
@@ -1252,7 +1291,9 @@ export default function MapDetail({ currentUser, isAdmin }) {
   }
 
   /** パネルで編集した内容を更新する */
-  async function handleUpdatePin({ title, content, pinType, category = null, subcategory = null, kind, linkMapId, tabelogUrl = null }) {
+  async function handleUpdatePin({ title, content, pinType, category = null, subcategory = null, kind, linkMapId, tabelogUrl = null, priceRange = null, tags = [] }) {
+    const nextTags = normalizeTags(tags);
+    const tagsChanged = nextTags.join(",") !== normalizeTags(selectedPin?.tags).join(",");
     if (savingPin || !selectedPin) return;
 
     setSavingPin(true);
@@ -1287,6 +1328,9 @@ export default function MapDetail({ currentUser, isAdmin }) {
           ...(category !== (selectedPin.category ?? null) || subcategory !== (selectedPin.subcategory ?? null)
             ? { category, subcategory }
             : {}),
+          // 予算とこだわりタグも変えたときだけ送る
+          ...(priceRange !== (selectedPin.price_range ?? null) ? { price_range: priceRange } : {}),
+          ...(tagsChanged ? { tags: nextTags } : {}),
         })
         .eq("id", selectedPin.id)
         .select()
@@ -1923,6 +1967,46 @@ export default function MapDetail({ currentUser, isAdmin }) {
                 </div>
               )}
 
+              {/* 予算（選んだもののどれか）．このマップで使われているものだけを出す */}
+              {(usedPriceRanges.length > 0 || selectedPriceRanges.size > 0) && (
+                <div>
+                  <span id="filter-price-label" className="text-xs font-bold text-sub">予算（選んだどれか）</span>
+                  <div role="group" aria-labelledby="filter-price-label" className="mt-1.5 flex flex-wrap gap-1.5">
+                    {usedPriceRanges.map((price) => (
+                      <button
+                        key={price.value}
+                        type="button"
+                        aria-pressed={selectedPriceRanges.has(price.value)}
+                        onClick={() => setSelectedPriceRanges((current) => toggleHiddenKey(current, price.value))}
+                        className={filterChipClassName(selectedPriceRanges.has(price.value))}
+                      >
+                        {price.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* こだわり（選んだものすべて）．このマップで使われているものだけを出す */}
+              {(usedTags.length > 0 || requiredTags.size > 0) && (
+                <div>
+                  <span id="filter-tags-label" className="text-xs font-bold text-sub">こだわり（選んだものすべて）</span>
+                  <div role="group" aria-labelledby="filter-tags-label" className="mt-1.5 flex flex-wrap gap-1.5">
+                    {usedTags.map((tag) => (
+                      <button
+                        key={tag.value}
+                        type="button"
+                        aria-pressed={requiredTags.has(tag.value)}
+                        onClick={() => setRequiredTags((current) => toggleHiddenKey(current, tag.value))}
+                        className={filterChipClassName(requiredTags.has(tag.value))}
+                      >
+                        {tag.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               {currentUser && (
                 <label className="flex min-h-10 cursor-pointer items-center gap-2 border-t border-line pt-2 text-sm text-ink sm:min-h-8">
                   <input
@@ -1965,10 +2049,11 @@ export default function MapDetail({ currentUser, isAdmin }) {
 
                         <span className="min-w-0 py-1">
                           <span className="block truncate">{pin.title}</span>
-                          {pin.kind !== "button" && (formatPinCategory(pin) || (ratingEnabled && formatRatingAverage(pin))) && (
+                          {pin.kind !== "button" && (formatPinCategory(pin) || formatPriceRange(pin.price_range) || (ratingEnabled && formatRatingAverage(pin))) && (
                             <span className="block truncate text-xs font-normal text-sub">
                               {[
                                 formatPinCategory(pin),
+                                formatPriceRange(pin.price_range),
                                 ratingEnabled && formatRatingAverage(pin) ? `⭐${formatRatingAverage(pin)}` : null,
                               ].filter(Boolean).join("　")}
                             </span>
