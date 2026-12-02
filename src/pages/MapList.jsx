@@ -26,7 +26,7 @@ import ThreeDotMenu, {
 } from "../components/ThreeDotMenu";
 
 // サムネイルの角丸は、カードの1pxの枠に合わせて内側を丸める。
-const MAP_THUMBNAIL_CLASS = "w-24 shrink-0 overflow-hidden rounded-tl-[calc(var(--radius-xl)-1px)] rounded-bl-[calc(var(--radius-xl)-1px)] bg-paper sm:w-full sm:rounded-bl-none sm:rounded-tr-[calc(var(--radius-xl)-1px)]";
+const MAP_THUMBNAIL_CLASS = "w-24 shrink-0 overflow-hidden rounded-tl-[calc(var(--radius-xl)-1px)] rounded-bl-[calc(var(--radius-xl)-1px)] bg-paper max-[399px]:w-20 max-[359px]:w-16 sm:w-full sm:rounded-bl-none sm:rounded-tr-[calc(var(--radius-xl)-1px)]";
 
 function MapThumbnail({ map }) {
   const { src, loading, imageContainer } = useMapImage(map.image_url, true);
@@ -1435,17 +1435,25 @@ export default function MapList({ currentUser, authChecked, isAdmin, publicOnly 
                     </Link>
                   )}
 
-                  {/*
-                    カードの本文はタイトルと説明の下に、マイマップへの保存を置く。
-                      1段目：タイトル（1行．長いときは末尾を…で省く）
-                      2段目：左に公開範囲のタグと説明（1行），右にお気に入りと操作メニュー
-                  */}
                   <div className="flex min-w-0 flex-1 flex-col pb-0.5 pl-3 pr-0.5 pt-2.5 sm:pb-0.5 sm:pl-3 sm:pr-0.5 sm:pt-3">
-                    <Link to={`/maps/${map.id}`} className="min-w-0 pr-2.5 after:absolute after:inset-0 after:rounded-xl">
-                      <h3 className="truncate text-base font-bold leading-6 text-ink group-hover:underline">
-                        {map.title}
-                      </h3>
-                    </Link>
+                    <div className="flex min-w-0 items-center gap-1.5 pr-2">
+                      <Link to={`/maps/${map.id}`} className="min-w-0 flex-1 after:absolute after:inset-0 after:rounded-xl">
+                        <h3 className="line-clamp-2 wrap-anywhere text-base font-bold leading-5 text-ink group-hover:underline">
+                          {map.title}
+                        </h3>
+                      </Link>
+
+                      {currentUser && map.user_id !== currentUser.id && (
+                        <div className="relative z-10 shrink-0">
+                          <SaveToMyListButton
+                            itemType="map"
+                            itemId={map.id}
+                            ownerId={map.user_id}
+                            currentUser={currentUser}
+                          />
+                        </div>
+                      )}
+                    </div>
 
                     <div className="mt-auto flex min-w-0 items-center gap-1 pt-1">
                       <span className={`tag ${map.is_public ? "" : "tag-private"}`}>
@@ -1500,16 +1508,6 @@ export default function MapList({ currentUser, authChecked, isAdmin, publicOnly 
                           </ThreeDotMenu>
                       </div>
                     </div>
-                    {currentUser && map.user_id !== currentUser.id && (
-                      <div className="relative z-10 pb-1.5 pr-2 pt-1">
-                        <SaveToMyListButton
-                          itemType="map"
-                          itemId={map.id}
-                          ownerId={map.user_id}
-                          currentUser={currentUser}
-                        />
-                      </div>
-                    )}
                   </div>
                 </li>
               ))}
