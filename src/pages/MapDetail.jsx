@@ -1764,6 +1764,13 @@ export default function MapDetail({ currentUser, isAdmin, profile }) {
                     </MenuItem>
                   )}
 
+                  <MenuItem onClick={() => {
+                    setMapMenuOpen(false);
+                    navigate("/how-to-use", { state: { returnTo: `${location.pathname}${location.search}` } });
+                  }}>
+                    使い方
+                  </MenuItem>
+
                   {canEditMap && (
                     <MenuItem
                       icon="trash"
