@@ -618,7 +618,7 @@ export function PinPanel({
               {kind === "button" ? (
                 <>
                   <p className="text-xs leading-relaxed text-sub">
-                    移動先には、自分が作成したマップと保存したマップのうち、閲覧できる公開・URL限定公開マップを選べます。
+                    移動先には、自分で作成したマップやマイマップに保存したマップのうち、閲覧できる公開・URL限定公開マップを選べます。
                   </p>
                   <label className="flex min-h-10 cursor-pointer items-center gap-2 text-sm text-ink sm:min-h-8">
                     <input

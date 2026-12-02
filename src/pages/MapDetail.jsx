@@ -182,11 +182,9 @@ export default function MapDetail({ currentUser, isAdmin, profile }) {
   const canEditAddressPins = canEditMap && map && !isTileMap(map) && hasAddressPinColumns(map);
   // ピンの星評価（#47）．評価機能のオン・オフは，作成者・管理者に，SQL を適用済みのときだけ出す
   const ratingEnabled = isRatingEnabled(map);
-  const canEditRatings = Boolean(canEditMap && map && "rating_enabled" in map);
   // 自分が付けた評価（ピンの id → 点数）．ほかの人の評価は DB から読めないので，ここには自分の分だけが入る
   const [myRatings, setMyRatings] = useState(() => new Map());
   const [ratingSavingPinId, setRatingSavingPinId] = useState(null);
-  const [savingRatingSetting, setSavingRatingSetting] = useState(false);
   // 自分で評価を保存した回数．読み込み中に保存したら，その読み込み結果は古いので捨てて読み直す
   const ratingWriteCountRef = useRef(0);
   const [ratingsReloadToken, setRatingsReloadToken] = useState(0);
@@ -939,7 +937,7 @@ export default function MapDetail({ currentUser, isAdmin, profile }) {
     if (requireCandidate && target.user_id !== currentUserId) {
       const { data: saved, error: saveError } = await supabase.from("saved_maps").select("map_id")
         .eq("user_id", currentUserId).eq("map_id", linkMapId).maybeSingle();
-      if (saveError || !saved) { setPinError("移動先には自分が作成したマップか、保存済みのマップを選んでください。"); return false; }
+      if (saveError || !saved) { setPinError("移動先には自分が作成したマップか、マイマップに保存したマップを選んでください。"); return false; }
     }
     return true;
   }
@@ -1265,40 +1263,6 @@ export default function MapDetail({ currentUser, isAdmin, profile }) {
     }
   }
 
-  /** マップの評価機能をオン・オフする（作成者・管理者だけ） */
-  async function handleToggleRatingEnabled() {
-    if (!canEditRatings || savingRatingSetting) return;
-    const nextEnabled = !ratingEnabled;
-
-    setSavingRatingSetting(true);
-    try {
-      const { data: updated, error: updateError } = await supabase
-        .from("maps")
-        .update({ rating_enabled: nextEnabled })
-        .eq("id", id)
-        .select()
-        .maybeSingle();
-
-      if (updateError || !updated) {
-        console.error("評価機能の切り替えに失敗", updateError);
-        showToast(isPinRatingUnavailableError(updateError)
-          ? PIN_RATING_UNAVAILABLE_MESSAGE
-          : "評価機能を切り替えられませんでした。", { tone: "error" });
-        return;
-      }
-
-      setMap(updated);
-      showToast(nextEnabled
-        ? "このマップでピンの評価を使えるようにしました。"
-        : "このマップでピンの評価を使わないようにしました。これまでの評価は残ります。");
-    } catch (e) {
-      console.error("評価機能の切り替え中に予期しないエラー", e);
-      showToast(`予期しないエラーが発生しました。${e?.message ?? e}`, { tone: "error" });
-    } finally {
-      setSavingRatingSetting(false);
-    }
-  }
-
   async function handleSavePin({ title, content, pinType, category = null, subcategory = null, kind, linkMapId, tabelogUrl = null, rating = null, priceRange = null, tags = [] }) {
     if (savingPin || !selectedPin) return;
 
@@ -1543,7 +1507,7 @@ export default function MapDetail({ currentUser, isAdmin, profile }) {
 
   const backLabel = map.folder_id
     ? "フォルダに戻る"
-    : "マップ一覧に戻る";
+    : currentUser ? "マイマップに戻る" : "ホームに戻る";
 
   const folderById = new Map(
     mapOptionFolders.map((folder) => [folder.id, folder]),
@@ -1688,11 +1652,6 @@ export default function MapDetail({ currentUser, isAdmin, profile }) {
                   </button>
                 )}
 
-                {/*
-                  お気に入り（ハート）と，他の人のマップだけ自分の一覧への保存（しおり）．
-                  どちらも一覧のカードと同じアイコンで，
-                  押すたびに保存と解除が切り替わる（保存済みは塗りつぶし）．自分のマップでは何も表示されない．
-                */}
                 {currentUser && (
                   <button
                     type="button"
@@ -1705,16 +1664,6 @@ export default function MapDetail({ currentUser, isAdmin, profile }) {
                   >
                     <Icon name="heart" filled={Boolean(isFavorited)} className="size-5" />
                   </button>
-                )}
-
-                {currentUser && (
-                  <SaveToMyListButton
-                    itemType="map"
-                    itemId={map.id}
-                    ownerId={map.user_id}
-                    currentUser={currentUser}
-                    variant="icon"
-                  />
                 )}
 
                 <ThreeDotMenu
@@ -1735,7 +1684,7 @@ export default function MapDetail({ currentUser, isAdmin, profile }) {
                         startEditingMap();
                       }}
                     >
-                      編集
+                      マップの編集
                     </MenuItem>
                   )}
 
@@ -1747,20 +1696,7 @@ export default function MapDetail({ currentUser, isAdmin, profile }) {
                         openLandmarkSettings();
                       }}
                     >
-                      住所からピンを置く設定
-                    </MenuItem>
-                  )}
-
-                  {canEditRatings && (
-                    <MenuItem
-                      icon={ratingEnabled ? "close" : "check"}
-                      disabled={savingRatingSetting}
-                      onClick={() => {
-                        setMapMenuOpen(false);
-                        handleToggleRatingEnabled();
-                      }}
-                    >
-                      {ratingEnabled ? "ピンの評価を使わない" : "ピンの評価を使う"}
+                      住所からピンを置く
                     </MenuItem>
                   )}
 
@@ -1768,7 +1704,7 @@ export default function MapDetail({ currentUser, isAdmin, profile }) {
                     setMapMenuOpen(false);
                     navigate("/how-to-use", { state: { returnTo: `${location.pathname}${location.search}` } });
                   }}>
-                    使い方
+                    めもっぷの使い方
                   </MenuItem>
 
                   {canEditMap && (
@@ -1801,7 +1737,12 @@ export default function MapDetail({ currentUser, isAdmin, profile }) {
                   {getMapVisibilityLabel(map)}
                 </span>
                 {map.description && (
-                  <p className="line-clamp-1 min-w-0 break-words text-xs text-sub sm:line-clamp-2 sm:text-sm">{map.description}</p>
+                  <p className="line-clamp-1 min-w-0 flex-1 break-words text-xs text-sub sm:line-clamp-2 sm:text-sm">{map.description}</p>
+                )}
+                {currentUser && map.user_id !== currentUser.id && (
+                  <div className="ml-auto shrink-0">
+                    <SaveToMyListButton itemType="map" itemId={map.id} ownerId={map.user_id} currentUser={currentUser} />
+                  </div>
                 )}
               </div>
 
@@ -1961,10 +1902,10 @@ export default function MapDetail({ currentUser, isAdmin, profile }) {
               </div>
 
               {/* カテゴリ（何の場所か）．このマップで使われているものだけを出す． */}
-              {(usedCategories.length > 0 || categoryFilterActive) && (
-                <div>
+              {placePins.length > 0 && (
+                <div role="group" aria-labelledby="filter-category-label">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-bold text-sub">
+                    <span id="filter-category-label" className="text-xs font-bold text-sub">
                       表示するカテゴリ
                     </span>
                     <span className="flex items-center text-xs">
@@ -1974,6 +1915,16 @@ export default function MapDetail({ currentUser, isAdmin, profile }) {
                         className="rounded px-2 py-2 text-accent-strong hover:underline"
                       >
                         すべて表示
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setHiddenCategoryKeys(new Set([
+                          ...PIN_CATEGORIES.map((category) => category.value),
+                          NO_CATEGORY_FILTER,
+                        ]))}
+                        className="rounded px-2 py-2 text-accent-strong hover:underline"
+                      >
+                        すべて隠す
                       </button>
                     </span>
                   </div>

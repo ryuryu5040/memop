@@ -67,3 +67,29 @@ test("空白だけの入力や上限を超えた入力を API 側でも拒否す
     await assert.rejects(asUser(viewer, insertReport, [unusedId, title, content]), { code: "23514" });
   }
 });
+
+test("報告者をログイン中の利用者として保存し、メールアドレスは管理者だけが取得できる", async () => {
+  const email = "reporter@example.test";
+  await db.exec(`
+    create role service_role bypassrls;
+    create schema if not exists private;
+    grant usage on schema private to authenticated;
+    alter table auth.users add column if not exists email text;
+  `);
+  await db.query("update auth.users set email = $1 where id = $2", [email, viewer]);
+  await db.exec(await readFile(new URL("../supabase/migrations/20261202060146_admin_content_creator_emails.sql", import.meta.url), "utf8"));
+
+  const readAuthor = "select user_id from public.feedback_reports where id = $1";
+  assert.equal((await asUser(admin, readAuthor, [reportId])).rows[0].user_id, null);
+  await assert.rejects(asUser(viewer,
+    "insert into public.feedback_reports (id, title, content, user_id) values ($1, '要望', '本文', $2)",
+    [unusedId, admin]), { code: "42501" });
+  await asUser(viewer, insertReport, [unusedId, "要望", "本文"]);
+  assert.equal((await asUser(admin, readAuthor, [unusedId])).rows[0].user_id, viewer);
+  assert.deepEqual((await asUser(viewer, readAuthor, [unusedId])).rows, []);
+
+  const lookup = "select * from public.admin_content_creator_emails(array[$1]::uuid[])";
+  assert.deepEqual((await asUser(admin, lookup, [viewer])).rows, [{ user_id: viewer, email }]);
+  await assert.rejects(asUser(viewer, lookup, [viewer]), { code: "42501" });
+  await assert.rejects(asUser(null, lookup, [viewer]), { code: "42501" });
+});

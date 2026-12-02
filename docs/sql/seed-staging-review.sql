@@ -10,6 +10,7 @@ declare
   unlisted_map uuid := '81376c52-a07e-4b78-9600-000000000103';
   private_map uuid := '81376c52-a07e-4b78-9600-000000000104';
   move_map uuid := '81376c52-a07e-4b78-9600-000000000105';
+  unfiled_map uuid := '81376c52-a07e-4b78-9600-000000000106';
   edit_pin_a uuid := '81376c52-a07e-4b78-9600-000000000221';
   edit_pin_b uuid := '81376c52-a07e-4b78-9600-000000000222';
 begin
@@ -29,18 +30,20 @@ begin
 
   insert into public.maps (
     id, title, description, user_id, folder_id, is_public, visibility,
-    map_type, center_lat, center_lng, zoom, rating_enabled
+    map_type, center_lat, center_lng, zoom
   ) values
     (filter_map, '【確認用】お店の絞り込み', '架空のお店です。予算4種類・こだわり6種類を確認できます。個室あり＋禁煙は1件、大人数OK＋テイクアウトは0件です。',
-      user_a, review_folder, true, 'public', 'tile', 35.654, 139.794, 16, true),
+      user_a, review_folder, true, 'public', 'tile', 35.654, 139.794, 16),
     (public_map, '【確認用】別ユーザーの公開マップ', '確認用Bのマップです。確認用Aで保存する前と後の移動先候補を確認できます。',
-      user_b, null, true, 'public', 'tile', 35.658, 139.796, 16, false),
+      user_b, null, true, 'public', 'tile', 35.658, 139.796, 16),
     (unlisted_map, '【確認用】URL限定公開マップ', '確認用Bで共有URLをコピーできます。確認用Aで共有前と後の閲覧・移動の違いを試せます。',
-      user_b, null, true, 'unlisted', 'tile', 35.652, 139.797, 16, false),
+      user_b, null, true, 'unlisted', 'tile', 35.652, 139.797, 16),
     (private_map, '【確認用】非公開マップ', '確認用Bと管理者のみ閲覧できます。',
-      user_b, null, false, 'private', 'tile', 35.654, 139.793, 16, false),
+      user_b, null, false, 'private', 'tile', 35.654, 139.793, 16),
     (move_map, '【確認用】マップ移動', '確認用Aの公開マップです。公開とURL限定公開の移動ボタンを試せます。',
-      user_a, review_folder, true, 'public', 'tile', 35.654, 139.794, 16, false)
+      user_a, review_folder, true, 'public', 'tile', 35.654, 139.794, 16),
+    (unfiled_map, '【確認用】フォルダに入っていないマップ（A）', '確認用Aが作成した、フォルダに属さないマップです。',
+      user_a, null, true, 'public', 'tile', 35.655, 139.795, 16)
   on conflict (id) do nothing;
 
   insert into public.pins (id, map_id, user_id, title, content, lat, lng, pin_type, category, subcategory, price_range, tags)
@@ -70,7 +73,8 @@ begin
     (edit_pin_b, filter_map, user_b, '確認用Bの編集・削除用ピン', '編集や削除を試すためのピンです。', 35.6561, 139.7928, 'default'),
     ('81376c52-a07e-4b78-9600-000000000231', public_map, user_b, '公開マップの目印', '移動先の確認用です。', 35.658, 139.796, 'default'),
     ('81376c52-a07e-4b78-9600-000000000232', unlisted_map, user_b, 'URL限定公開の目印', '共有URLから閲覧できるピンです。', 35.652, 139.797, 'default'),
-    ('81376c52-a07e-4b78-9600-000000000233', private_map, user_b, '非公開マップの目印', '作成者と管理者のみ確認できます。', 35.654, 139.793, 'default')
+    ('81376c52-a07e-4b78-9600-000000000233', private_map, user_b, '非公開マップの目印', '作成者と管理者のみ確認できます。', 35.654, 139.793, 'default'),
+    ('81376c52-a07e-4b78-9600-000000000234', unfiled_map, user_a, 'フォルダ外マップの目印', 'フォルダ外のマップで操作を確認できます。', 35.655, 139.795, 'default')
   on conflict (id) do nothing;
 
   insert into public.pins (id, map_id, user_id, title, kind, link_map_id, lat, lng, pin_type)
