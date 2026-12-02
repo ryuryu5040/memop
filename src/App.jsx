@@ -142,7 +142,7 @@ export default function App() {
       <main className="min-h-0 min-w-0 flex-1 overflow-x-hidden">
         <Routes>
           <Route path="/" element={mapList} />
-          <Route path="/how-to-use" element={<HowToUse key={currentUser?.id} currentUser={currentUser} />} />
+          <Route path="/how-to-use" element={<HowToUse key={currentUser?.id} currentUser={currentUser} isAdmin={isAdmin} />} />
           <Route path="/feedback" element={<FeedbackReport key={currentUser?.id} currentUser={currentUser} authChecked={authChecked} />} />
           <Route path="/rankings" element={<Rankings key={`rankings-${accessKey}`} currentUser={currentUser} authChecked={authChecked} />} />
           <Route path="/public-maps" element={<MapList key={`public-${accessKey}`} currentUser={currentUser} authChecked={authChecked} isAdmin={isAdmin} publicOnly />} />

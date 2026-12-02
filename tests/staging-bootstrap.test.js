@@ -283,6 +283,32 @@ test("空DBの初期化SQLが完走し、公開・共有・管理者の権限を
       assert.equal((await db.query("update public.pins set title = '解除後の編集' where id = $1 returning title", [pin.id])).rows[0].title, "解除後の編集");
       await db.exec("reset role");
     });
+
+    await t.test("使い方は全員が閲覧でき、管理者だけが最新の版を更新できる", async () => {
+      await db.exec(await readFile(new URL("../supabase/migrations/20261202075429_editable_how_to_use.sql", import.meta.url), "utf8"));
+      const readGuide = () => db.query("select content, revision from public.how_to_use_guide where id");
+      const saveGuide = (title, revision) => db.query(
+        "update public.how_to_use_guide set content = jsonb_build_object('title', $1::text), revision = $2 + 1 where id and revision = $2 returning revision",
+        [title, revision],
+      );
+
+      await db.exec("set role anon");
+      assert.deepEqual((await readGuide()).rows, [{ content: {}, revision: 0 }]);
+      await assert.rejects(saveGuide("未ログインの編集", 0), { code: "42501" });
+
+      await db.exec("reset role; set role authenticated");
+      await db.query("select set_config('request.jwt.claim.sub', $1, false)", [visitor]);
+      assert.deepEqual((await saveGuide("一般利用者の編集", 0)).rows, []);
+
+      await db.query("select set_config('request.jwt.claim.sub', $1, false)", [admin]);
+      await assert.rejects(db.query("update public.how_to_use_guide set content = '{\"title\": 5}' where id"), { code: "23514" });
+      assert.deepEqual((await saveGuide("更新した使い方", 0)).rows, [{ revision: 1 }]);
+      assert.deepEqual((await saveGuide("古い画面からの編集", 0)).rows, []);
+
+      await db.exec("reset role; set role anon");
+      assert.deepEqual((await readGuide()).rows, [{ content: { title: "更新した使い方" }, revision: 1 }]);
+      await db.exec("reset role");
+    });
   } finally {
     await db.close();
   }
