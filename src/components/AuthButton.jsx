@@ -137,9 +137,12 @@ export default function AuthButton({ centered = false, profile }) {
         password: reviewPassword,
       });
       if (error) throw error;
-    } catch {
+    } catch (error) {
       takeLoginGuideDestination();
-      setNotice({ tone: "error", text: "確認用アカウントでログインできませんでした。アカウントとパスワードを確認してください。" });
+      const text = error?.code === "user_banned"
+        ? "このアカウントは停止されています。"
+        : "確認用アカウントでログインできませんでした。アカウントとパスワードを確認してください。";
+      setNotice({ tone: "error", text });
     } finally {
       setSubmitting(false);
     }

@@ -15,7 +15,10 @@ test("空DBの初期化SQLが完走し、公開・共有・管理者の権限を
       CREATE SCHEMA storage;
       CREATE SCHEMA extensions;
       CREATE FUNCTION public.rls_auto_enable() RETURNS void LANGUAGE plpgsql AS $$ BEGIN NULL; END; $$;
-      CREATE TABLE auth.users (id uuid PRIMARY KEY, email text, created_at timestamptz DEFAULT now());
+      CREATE TABLE auth.users (
+        id uuid PRIMARY KEY, email text, created_at timestamptz DEFAULT now(), banned_until timestamptz
+      );
+      CREATE TABLE auth.sessions (user_id uuid REFERENCES auth.users);
       CREATE TABLE auth.identities (
         id uuid PRIMARY KEY DEFAULT gen_random_uuid(), user_id uuid REFERENCES auth.users,
         provider text, identity_data jsonb, created_at timestamptz DEFAULT now()
@@ -216,6 +219,68 @@ test("空DBの初期化SQLが完走し、公開・共有・管理者の権限を
       await db.exec("reset role; set role anon");
       await assert.rejects(db.query("select * from public.user_creation_restrictions"), { code: "42501" });
       await assert.rejects(setRestriction(visitor, true), { code: "42501" });
+      await db.exec("reset role");
+    });
+
+    await t.test("アカウント停止が既存のセッションからの編集・削除を拒否し、解除で元に戻る", async () => {
+      const setActor = (id) => db.query("select set_config('request.jwt.claim.sub', $1, false)", [id]);
+      const setRestriction = (id, restricted) => db.query("select public.admin_set_creation_restriction($1, $2)", [id, restricted]);
+
+      for (const migration of [
+        "20261129000000_pin_ratings.sql",
+        "20261201000000_pin_marks.sql",
+        "20261202000000_feedback_reports.sql",
+      ]) {
+        await db.exec(await readFile(new URL(`../supabase/migrations/${migration}`, import.meta.url), "utf8"));
+      }
+      await db.query("insert into auth.sessions(user_id) values ($1), ($2)", [visitor, admin]);
+      await db.exec("set role authenticated");
+      await setActor(visitor);
+      const { rows: [pin] } = await db.query(
+        "insert into public.pins(map_id, user_id, title, x, y) values ($1, $2, '停止前のピン', .5, .5) returning id",
+        [publicMap, visitor],
+      );
+      await setActor(admin);
+      await setRestriction(visitor, true);
+      await db.exec("reset role");
+
+      // 旧バージョンで設定した制限も停止に移行する。
+      await db.exec(await readFile(new URL("../supabase/migrations/20261202065835_account_suspensions.sql", import.meta.url), "utf8"));
+      assert.equal((await db.query("select banned_until > now() as banned from auth.users where id = $1", [visitor])).rows[0].banned, true);
+      assert.deepEqual((await db.query("select user_id from auth.sessions")).rows, [{ user_id: admin }]);
+      await db.exec("set role authenticated");
+      await setActor(visitor);
+      assert.equal((await db.query("select id from public.pins where id = $1", [pin.id])).rows.length, 0);
+      assert.equal((await db.query("update public.pins set title = '停止後の編集' where id = $1 returning id", [pin.id])).rows.length, 0);
+      assert.equal((await db.query("delete from public.pins where id = $1 returning id", [pin.id])).rows.length, 0);
+      await assert.rejects(db.query("insert into public.folders(user_id, name) values ($1, '停止後の作成')", [visitor]), { code: "42501" });
+      await assert.rejects(db.query("select public.accept_map_share_link($1, $2)", [unlistedMap, token]), { code: "42501" });
+
+      await db.exec("reset role; set role anon");
+      await setActor("");
+      assert.equal((await db.query("select id from public.pins where id = $1", [pin.id])).rows.length, 1);
+
+      await db.exec("reset role; set role authenticated");
+      await setActor(admin);
+      assert.equal((await db.query("update public.pins set title = '管理者の編集' where id = $1 returning title", [pin.id])).rows[0].title, "管理者の編集");
+      await setRestriction(visitor, false);
+      await db.exec("reset role");
+      assert.equal((await db.query("select banned_until from auth.users where id = $1", [visitor])).rows[0].banned_until, null);
+
+      // 新しい停止と解除も、Auth 側で設定済みの期限を復元する。
+      await db.query("update auth.users set banned_until = now() + interval '1 day' where id = $1", [visitor]);
+      const prior = (await db.query("select banned_until from auth.users where id = $1", [visitor])).rows[0].banned_until;
+      await db.exec("set role authenticated");
+      await setRestriction(visitor, true);
+      await setRestriction(visitor, true);
+      await setRestriction(visitor, false);
+      await db.exec("reset role");
+      assert.deepEqual((await db.query("select banned_until from auth.users where id = $1", [visitor])).rows[0].banned_until, prior);
+      await db.query("update auth.users set banned_until = null where id = $1", [visitor]);
+
+      await db.exec("set role authenticated");
+      await setActor(visitor);
+      assert.equal((await db.query("update public.pins set title = '解除後の編集' where id = $1 returning title", [pin.id])).rows[0].title, "解除後の編集");
       await db.exec("reset role");
     });
   } finally {
