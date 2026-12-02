@@ -174,9 +174,9 @@ export default function SaveToMyListButton({
                 type="button"
                 onClick={handleSave}
                 disabled={checkingSaved || saving || (saved && itemType !== "map")}
-                className={`btn btn-sm whitespace-nowrap ${saved ? "" : "btn-primary"}`}
+                className={`btn btn-sm ${itemType === "map" ? "min-h-8 px-2" : ""} ${saved ? "" : "btn-primary"}`}
             >
-                {buttonLabel}
+                {itemType === "map" ? <span className="text-xs">{buttonLabel}</span> : buttonLabel}
             </button>
 
             {saveError && itemType === "folder" && (
