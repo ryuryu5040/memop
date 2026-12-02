@@ -95,7 +95,7 @@ export default function HeaderMenu({ currentUser, profile, isAdmin, showLogin })
             </li>
           ))}
           <li className={currentUser ? dividerClass : undefined}>
-            <NavLink to="/how-to-use" end className={linkClass}>使い方</NavLink>
+            <NavLink to="/how-to-use" end className={linkClass}>めもっぷの使い方</NavLink>
           </li>
           <li>
             <NavLink to="/feedback" end className={linkClass}>要望・不具合報告</NavLink>

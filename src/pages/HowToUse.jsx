@@ -28,20 +28,23 @@ export default function HowToUse({ currentUser }) {
         <h1 className="text-2xl font-bold text-ink sm:text-3xl">
           めもっぷの使い方
         </h1>
-        <p className="mt-3 text-sub">
-          地図を作成して、思い出の場所を記録・共有してみましょう。
-        </p>
         {currentUser && (
-          <label className="mt-3 flex min-h-10 w-fit items-center gap-2 text-sm text-ink">
-            <input
-              type="checkbox"
-              className="size-4 accent-accent"
-              checked={pendingPreference ?? hideOnLogin}
-              disabled={pendingPreference !== null}
-              onChange={handleLoginGuidePreference}
-            />
-            ログイン時に表示しない
-          </label>
+          <div className="mt-3">
+            <label className="flex min-h-10 w-fit items-center gap-2 text-sm text-ink">
+              <input
+                type="checkbox"
+                className="size-4 accent-accent"
+                checked={pendingPreference ?? hideOnLogin}
+                disabled={pendingPreference !== null}
+                onChange={handleLoginGuidePreference}
+                aria-describedby="login-guide-preference-note"
+              />
+              次のログインからは表示しない
+            </label>
+            <p id="login-guide-preference-note" className="text-sm text-sub">
+              （この画面は右上のメニューからいつでも確認できます）
+            </p>
+          </div>
         )}
       </div>
 
@@ -70,6 +73,17 @@ export default function HowToUse({ currentUser }) {
             <Link to="/feedback" className="font-semibold underline">要望・不具合報告</Link>
             から運営担当者へご連絡ください。
           </p>
+        </section>
+
+        <section aria-labelledby="save-public-map-guide" className="rounded-2xl border border-line bg-surface p-5 sm:p-6">
+          <h2 id="save-public-map-guide" className="text-xl font-bold text-ink">
+            公開マップをマイマップに保存する
+          </h2>
+          <p className="mt-3 leading-7 text-sub">
+            ログインした状態で「公開マップ」を開き、使いたいマップの「マイマップに保存」を押します。
+            保存したマップは、ホームの「マイマップ」から開けます。
+          </p>
+          <Link to="/public-maps" className="btn btn-primary mt-4">公開マップを開く</Link>
         </section>
 
         <section className="rounded-2xl border border-line bg-surface p-5 sm:p-6">
@@ -132,8 +146,8 @@ export default function HowToUse({ currentUser }) {
             ボタンの名前を入力し、移動先のマップを選んで保存します。
           </p>
           <p className="mt-3 leading-7 text-sub">
-            移動先は、自分で作成したマップや自分の一覧に保存したマップのうち、閲覧できる公開・URL限定公開マップから選べます。
-            他の人の公開マップを選ぶには、そのマップを開いて「自分のマップ一覧に保存」を押してください。
+            移動先は、自分で作成したマップやマイマップに保存したマップのうち、閲覧できる公開・URL限定公開マップから選べます。
+            他の人の公開マップを選ぶには、「マイマップに保存」を押してください。
           </p>
           <p className="mt-3 leading-7 text-sub">
             地図上のマップ移動ボタンをダブルクリックすると、設定したマップへ直接移動できます。
@@ -144,7 +158,7 @@ export default function HowToUse({ currentUser }) {
 
       <div className="mt-8">
         <Link to={returnTo || "/"} className="btn btn-primary">
-          {returnTo && returnTo !== "/" ? "元のページへ進む" : "ホームへ"}
+          戻る
         </Link>
       </div>
     </div>

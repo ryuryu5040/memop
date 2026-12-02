@@ -3,7 +3,8 @@ import { Link } from "react-router-dom";
 import { supabase } from "../lib/supabase.js";
 import ErrorMessage from "../components/ErrorMessage.jsx";
 import Loading from "../components/Loading.jsx";
-import { loadCreatorUsernames } from "../lib/creatorUsernames.js";
+import AdminCreatorLink from "../components/AdminCreatorLink.jsx";
+import { loadAdminCreatorEmails } from "../lib/adminCreatorEmails.js";
 import Icon from "../components/Icon.jsx";
 
 const PAGE_SIZE = 50;
@@ -90,9 +91,9 @@ export default function AdminFolders({ isAdmin, roleChecked, refreshRole }) {
       }).abortSignal(controller.signal);
 
       if (controller.signal.aborted) return;
-      const named = error ? { data, error } : await loadCreatorUsernames(data ?? [], controller.signal);
+      const named = error ? { data, error } : await loadAdminCreatorEmails(data ?? [], controller.signal);
       if (controller.signal.aborted) return;
-      // 作成者の名前が取れたら，ホームからの道すじも付ける
+      // 作成者のメールアドレスとあわせて、ホームからの道すじも付ける。
       const folders = named.error ? named : { ...named, data: await addFolderPaths(named.data, controller.signal) };
       if (controller.signal.aborted) return;
       // 閲覧中に権限が解除された場合は、管理メニューの判定も更新する。
@@ -145,15 +146,7 @@ export default function AdminFolders({ isAdmin, roleChecked, refreshRole }) {
                   </span>
                 </Link>
                 <p className="break-all px-4 pb-3 text-xs text-slate-500">
-                  作成者　{folder.user_id ? (
-                    <Link
-                      to={`/admin/users?${new URLSearchParams({ user: folder.user_id })}`}
-                      className="relative z-10 text-accent-strong underline underline-offset-2"
-                      title="ユーザー管理で作成者を開く"
-                    >
-                      {folder.creator_username ? `@${folder.creator_username}` : folder.user_id}
-                    </Link>
-                  ) : "持ち主なし"}
+                  作成者　<AdminCreatorLink userId={folder.user_id} email={folder.creator_email} unknown="持ち主なし" />
                 </p>
               </li>
             ))}

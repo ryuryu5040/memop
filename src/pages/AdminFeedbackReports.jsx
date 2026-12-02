@@ -1,7 +1,9 @@
 import { useEffect, useState } from "react";
+import AdminCreatorLink from "../components/AdminCreatorLink.jsx";
 import ErrorMessage from "../components/ErrorMessage.jsx";
 import Loading from "../components/Loading.jsx";
 import { supabase } from "../lib/supabase.js";
+import { loadAdminCreatorEmails } from "../lib/adminCreatorEmails.js";
 
 const PAGE_SIZE = 50;
 const dateFormat = new Intl.DateTimeFormat("ja-JP", { dateStyle: "medium", timeStyle: "short" });
@@ -18,7 +20,7 @@ export default function AdminFeedbackReports({ isAdmin, roleChecked }) {
 
     async function loadReports() {
       let query = supabase.from("feedback_reports")
-        .select("id, title, content, created_at")
+        .select("id, title, content, created_at, user_id")
         .order("created_at", { ascending: false })
         .order("id", { ascending: false })
         .limit(PAGE_SIZE + 1);
@@ -28,8 +30,10 @@ export default function AdminFeedbackReports({ isAdmin, roleChecked }) {
         query = query.or(`created_at.lt.${date},and(created_at.eq.${date},id.lt.${id})`);
       }
 
-      const response = await query.abortSignal(controller.signal);
-      if (!controller.signal.aborted) setResult(response);
+      const { data, error } = await query.abortSignal(controller.signal);
+      if (controller.signal.aborted) return;
+      const reports = error ? { data, error } : await loadAdminCreatorEmails(data ?? [], controller.signal);
+      if (!controller.signal.aborted) setResult(reports);
     }
 
     loadReports();
@@ -71,6 +75,9 @@ export default function AdminFeedbackReports({ isAdmin, roleChecked }) {
                   <time dateTime={report.created_at} className="mt-1 block text-xs text-sub">
                     {dateFormat.format(new Date(report.created_at))}
                   </time>
+                  <p className="mt-1 break-all text-xs text-sub">
+                    投稿者　<AdminCreatorLink userId={report.user_id} email={report.creator_email} unknown="投稿者不明" />
+                  </p>
                   <p className="mt-3 text-sm leading-relaxed wrap-anywhere whitespace-pre-wrap text-ink">{report.content}</p>
                 </li>
               ))}

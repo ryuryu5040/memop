@@ -71,6 +71,7 @@ export default function FeedbackReport({ currentUser, authChecked }) {
         <h1 id="feedback-heading" className="text-xl font-bold text-ink sm:text-2xl">要望・不具合報告</h1>
         {currentUser ? (
           <form className="mt-6 space-y-4" onSubmit={handleSubmit}>
+            <p className="text-sm text-sub">報告内容と送信者のメールアドレスは、管理者が確認します。</p>
             <div>
               <label htmlFor="feedback-title" className="label">タイトル</label>
               <input
