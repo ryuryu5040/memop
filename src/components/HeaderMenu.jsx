@@ -100,10 +100,21 @@ export default function HeaderMenu({ currentUser, profile, isAdmin, showLogin })
           <li>
             <NavLink to="/feedback" end className={linkClass}>要望・不具合報告</NavLink>
           </li>
+          <li>
+            <NavLink to="/terms" end className={linkClass}>利用規約</NavLink>
+          </li>
+          <li>
+            <NavLink to="/privacy" end className={linkClass}>プライバシーポリシー</NavLink>
+          </li>
           {currentUser && (
-            <li className={dividerClass}>
-              <LogoutButton className={`${itemClass} disabled:opacity-50`} />
-            </li>
+            <>
+              <li className={dividerClass}>
+                <LogoutButton className={`${itemClass} disabled:opacity-50`} />
+              </li>
+              <li>
+                <NavLink to="/settings/withdraw" end className={linkClass}>退会する</NavLink>
+              </li>
+            </>
           )}
         </ul>
         {open && showLogin && (

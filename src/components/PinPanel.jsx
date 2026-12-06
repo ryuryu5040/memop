@@ -974,9 +974,9 @@ export function PinPanel({
           </form>
         ) : (
           <div className="px-4 py-3">
-            {pin.creator_username && (
+            {(pin.user_id === null || pin.creator_username) && (
               <p className="mb-1 text-xs text-faint">
-                @{pin.creator_username.replace(/^@/, "")}
+                {pin.user_id === null ? "退会済み" : `@${pin.creator_username.replace(/^@/, "")}`}
               </p>
             )}
 
@@ -1197,7 +1197,7 @@ export function PinPanel({
                       >
                         <div className="flex items-baseline gap-2 text-xs text-faint">
                           <span className="min-w-0 truncate font-bold text-sub">
-                            {commentDisplayNames.get(comment.user_id) ?? DEFAULT_DISPLAY_NAME}
+                            {comment.user_id === null ? "退会済み" : commentDisplayNames.get(comment.user_id) ?? DEFAULT_DISPLAY_NAME}
                           </span>
                           <time dateTime={comment.created_at} className="shrink-0">
                             {new Date(comment.created_at).toLocaleString(

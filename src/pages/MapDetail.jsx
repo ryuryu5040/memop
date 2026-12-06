@@ -1631,6 +1631,7 @@ export default function MapDetail({ currentUser, isAdmin, profile }) {
                   <h2 className="min-w-0 truncate text-base font-bold text-ink sm:text-lg">
                     {map.title}
                   </h2>
+                  {map.user_id === null && <span className="shrink-0 text-xs text-sub">作成者は退会済み</span>}
 
                   {/* 公開範囲バッジ．スマホではタイトルの幅を確保するため，下の説明の行に出す */}
                   <span className={`tag max-sm:hidden ${map.is_public ? "" : "tag-private"}`}>

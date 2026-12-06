@@ -4,6 +4,7 @@ import os from "node:os";
 import { readFile } from "node:fs/promises";
 import { PGlite } from "@electric-sql/pglite";
 import { createServer } from "vite";
+import { TERMS_VERSION } from "../src/lib/terms.js";
 
 const db = new PGlite();
 const owner = "00000000-0000-4000-8000-000000000001";
@@ -14,6 +15,7 @@ const demoEmails = {
   [viewer]: "viewer@example.test",
   [admin]: "admin@example.test",
 };
+const acceptedTerms = new Set();
 const mapA = "10000000-0000-4000-8000-000000000001";
 const mapB = "10000000-0000-4000-8000-000000000002";
 const ownMap = "10000000-0000-4000-8000-000000000003";
@@ -36,7 +38,10 @@ await db.exec(`
     add column content text default '', add column pin_type text default 'restaurant',
     add column kind text default 'pin', add column link_map_id uuid, add column tabelog_url text,
     add column creator_username text;
-  create table public.folders (id uuid primary key default gen_random_uuid(), name text, user_id uuid, parent_folder_id uuid);
+  create table public.folders (
+    id uuid primary key default gen_random_uuid(), name text, user_id uuid, parent_folder_id uuid,
+    owner_withdrawn boolean not null default false
+  );
   create table public.saved_folders (folder_id uuid, user_id uuid);
   alter table public.folders enable row level security;
   create policy folders_read on public.folders for select to anon, authenticated using (true);
@@ -182,6 +187,12 @@ const api=http.createServer(async (req,res)=>{
       await tx.query("select set_config('request.headers',$1,true)",[JSON.stringify(req.headers)]);
       if(url.pathname.startsWith("/rest/v1/rpc/")) {
         const name=url.pathname.split("/").pop();
+        if(name==="account_access_state")return { accepted: acceptedTerms.has(userId), deletePosts: null };
+        if(name==="accept_terms") {
+          if (!userId || data.terms_version !== TERMS_VERSION) throw Error("invalid terms acceptance");
+          acceptedTerms.add(userId);
+          return null;
+        }
         if(name==="is_map_admin")return (await tx.query("select public.is_map_admin() value")).rows[0].value;
         if(name==="admin_list_users")return (await tx.query(
           "select * from public.admin_list_users($1,$2)", [data.page_offset,data.page_limit])).rows;

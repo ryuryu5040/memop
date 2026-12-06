@@ -72,7 +72,7 @@ export default function AdminMaps({ isAdmin, roleChecked }) {
                   <span className="shrink-0 text-xs text-slate-600">{getMapVisibilityLabel(map)}</span>
                 </Link>
                 <p className="break-all px-4 pb-3 text-xs text-slate-500">
-                  作成者　<AdminCreatorLink userId={map.user_id} email={map.creator_email} />
+                  作成者　<AdminCreatorLink userId={map.user_id} email={map.creator_email} unknown="退会済み" />
                 </p>
               </li>
             ))}

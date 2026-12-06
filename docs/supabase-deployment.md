@@ -29,4 +29,18 @@ node scripts/deploy-supabase-migrations.mjs --plan
 - Actions が失敗したら、ログに出るファイル名をもとに Supabase の適用履歴とログを確認します。原因の修正後、ワークフローを再実行すると未適用分から続行します。
 - 適用結果は Supabase の履歴に `memop_<ファイル名>` の形式で記録されます。履歴上の日付は Supabase が実行時に割り当てるため、リリースでの反映はこのワークフローに統一します。
 
+## 退会機能と利用規約をリリースする
+
+1. 対象のSupabaseプロジェクトへ、管理権限のある担当者が退会用のEdge Functionをデプロイします。関数内でSupabase Authのユーザー確認とDB上のセッション確認を行います。
+
+   ```sh
+   supabase functions deploy withdraw-account --remote=対象のプロジェクト参照ID --use-api --no-verify-jwt
+   ```
+
+2. SQLマイグレーションと、対応するVercelのフロントエンドを同じリリースで反映します。SQLの反映後は、同意が記録されたアカウントだけがログイン機能を利用できます。利用規約を変更する場合も、画面の `TERMS_VERSION` とSQL側の `private.current_terms_version()` を同じ版にそろえます。
+3. 公開前にプライバシーポリシーの記載を運営担当で確認し、Vercelの `VITE_MEMOP_CONTACT_EMAIL` に公開用の問い合わせ窓口を設定します。
+4. 開発環境で使い捨てのアカウントを使い、同意前の操作制限、同意後の利用、画像付きマップを残す退会、削除を選ぶ退会を確認します。退会処理が途中で止まった場合は、本人が退会画面から再開できます。
+
+退会後に残った投稿に個人情報がある場合は、運営担当が管理画面で該当するマップや投稿を確認して削除します。保存された画像ファイルも削除が必要な場合は、対象を確認し、SupabaseのStorage管理画面で `map-images` から対応するファイルを削除します。退会時に残した画像は `account-withdrawal/` 配下にあります。他のマップも同じファイルを参照している場合は、あわせて画像の差し替え・削除の範囲を確認します。
+
 [Supabase Management API のトークン](https://supabase.com/docs/reference/api/introduction#authentication) · [Vercel の Deployment Checks](https://vercel.com/docs/deployment-checks#github-checks)
