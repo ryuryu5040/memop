@@ -382,6 +382,7 @@ export default function MapList({ currentUser, authChecked, isAdmin, publicOnly 
         let foldersForMoveQuery = supabase
           .from("folders")
           .select("id, name, parent_folder_id, user_id")
+          .eq("owner_withdrawn", false)
           .order("name");
 
         foldersForMoveQuery = currentUser

@@ -3,8 +3,10 @@ import { Link } from "react-router-dom";
 import { isStagingDatabase, supabase } from "../lib/supabase.js";
 import { DEFAULT_DISPLAY_NAME } from "../lib/displayName.js";
 import { queueLoginGuide, takeLoginGuideDestination } from "../lib/loginGuide.js";
+import { clearQueuedTermsAgreement, queueTermsAgreement } from "../lib/terms.js";
 import Icon from "./Icon.jsx";
 import LogoutButton from "./LogoutButton.jsx";
+import TermsAgreement from "./TermsAgreement.jsx";
 
 // メールアドレスでのログイン（ログイン用リンクの送信）を表示するかどうか．
 // Supabase 標準のメール送信は上限が厳しく，チームメンバーにしか届かないため，
@@ -23,6 +25,7 @@ export default function AuthButton({ centered = false, profile }) {
 
   // ログイン処理中かどうか（連打による二重送信を防ぐ）
   const [submitting, setSubmitting] = useState(false);
+  const [agreed, setAgreed] = useState(false);
 
   // ログイン欄の中に出す結果の文言．{ tone: "info" | "error", text }
   // alert() だとスマホで画面全体が止まるので，押したボタンのそばに出す．
@@ -79,7 +82,7 @@ export default function AuthButton({ centered = false, profile }) {
   // 入力されたメールアドレスにログイン用リンクを送信する
   async function handleLogin() {
     // メールでのログインを止めている間は，何かの拍子に呼ばれても送信しない．
-    if (!SHOW_EMAIL_LOGIN || submitting) return;
+    if (!SHOW_EMAIL_LOGIN || submitting || !agreed) return;
     setSubmitting(true);
     setNotice(null);
 
@@ -104,18 +107,20 @@ export default function AuthButton({ centered = false, profile }) {
   }
 
   async function handleOAuthLogin(provider, label) {
-    if (submitting) return;
+    if (submitting || !agreed) return;
     setSubmitting(true);
     setNotice(null);
 
     try {
       queueLoginGuide();
+      queueTermsAgreement();
       const { error } = await supabase.auth.signInWithOAuth({
         provider,
         options: { redirectTo: getReturnUrl() },
       });
       if (error) throw error;
     } catch (error) {
+      clearQueuedTermsAgreement();
       takeLoginGuideDestination();
       setNotice({ tone: "error", text: `${label}でログインできませんでした。時間をおいて、もう一度お試しください。` });
       console.error(error);
@@ -126,18 +131,20 @@ export default function AuthButton({ centered = false, profile }) {
 
   async function handleReviewLogin(event) {
     event.preventDefault();
-    if (!isStagingDatabase || submitting || !reviewPassword) return;
+    if (!isStagingDatabase || submitting || !reviewPassword || !agreed) return;
     setSubmitting(true);
     setNotice(null);
 
     try {
       queueLoginGuide();
+      queueTermsAgreement();
       const { error } = await supabase.auth.signInWithPassword({
         email: reviewEmail,
         password: reviewPassword,
       });
       if (error) throw error;
     } catch (error) {
+      clearQueuedTermsAgreement();
       takeLoginGuideDestination();
       const text = error?.code === "user_banned"
         ? "このアカウントは停止されています。"
@@ -210,10 +217,11 @@ export default function AuthButton({ centered = false, profile }) {
   // ログインの選択肢．メールは送信回数に上限があるので，GitHub・Google を先に並べる．
   const loginForm = (
     <div className="space-y-2 text-left">
+      <TermsAgreement checked={agreed} onChange={setAgreed} disabled={submitting} />
       <button
         type="button"
         onClick={() => handleOAuthLogin("github", "GitHub")}
-        disabled={submitting}
+        disabled={submitting || !agreed}
         className="btn w-full"
       >
         <svg viewBox="0 0 24 24" aria-hidden="true" className="size-5 fill-current">
@@ -225,7 +233,7 @@ export default function AuthButton({ centered = false, profile }) {
       <button
         type="button"
         onClick={() => handleOAuthLogin("google", "Google")}
-        disabled={submitting}
+        disabled={submitting || !agreed}
         className="btn w-full"
       >
         <svg viewBox="0 0 24 24" aria-hidden="true" className="size-5">
@@ -275,7 +283,7 @@ export default function AuthButton({ centered = false, profile }) {
             />
             <button
               type="submit"
-              disabled={submitting || email.trim() === ""}
+              disabled={submitting || !agreed || email.trim() === ""}
               className="btn w-full"
             >
               ログイン用のメールを送る
@@ -303,7 +311,7 @@ export default function AuthButton({ centered = false, profile }) {
               確認用パスワード
               <input type="password" className="field mt-1" autoComplete="current-password" required value={reviewPassword} onChange={(event) => setReviewPassword(event.target.value)} />
             </label>
-            <button type="submit" disabled={submitting || !reviewPassword} className="btn w-full">確認用アカウントでログイン</button>
+            <button type="submit" disabled={submitting || !agreed || !reviewPassword} className="btn w-full">確認用アカウントでログイン</button>
           </form>
         </details>
       )}

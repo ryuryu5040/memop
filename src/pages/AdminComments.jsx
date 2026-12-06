@@ -175,7 +175,7 @@ export default function AdminComments({ isAdmin, roleChecked, refreshRole }) {
 
   // コメント1件分の表示
   function renderComment(comment) {
-    const author = commentDisplayNames.get(comment.user_id) ?? DEFAULT_DISPLAY_NAME;
+    const author = comment.user_id === null ? "退会済み" : commentDisplayNames.get(comment.user_id) ?? DEFAULT_DISPLAY_NAME;
     const postedAt = comment.created_at ? new Date(comment.created_at) : null;
     const target = new URLSearchParams({ pin: comment.pin_id, comment: comment.comment_id });
     const isEditingComment = editingCommentId === comment.comment_id;

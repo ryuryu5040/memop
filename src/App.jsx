@@ -20,7 +20,11 @@ import AdminComments from "./pages/AdminComments.jsx";
 import AdminFeedbackReports from "./pages/AdminFeedbackReports.jsx";
 import FeedbackReport from "./pages/FeedbackReport.jsx";
 import ProfileSettings from "./pages/ProfileSettings.jsx";
+import AccountAgreement from "./pages/AccountAgreement.jsx";
+import AccountWithdrawal from "./pages/AccountWithdrawal.jsx";
+import LegalPage from "./pages/LegalPage.jsx";
 import Loading from "./components/Loading.jsx";
+import { useAccountAccess } from "./lib/accountAccess.js";
 import { useMapAccess } from "./lib/mapAccess.js";
 import { useOwnDisplayName } from "./lib/userDisplayNames.js";
 import AuthButton from "./components/AuthButton.jsx";
@@ -54,14 +58,18 @@ export default function App() {
   const mapShareToken = searchParams.get("share");
   const linkedUserId = searchParams.get("user")?.toLowerCase() ?? null;
   const { currentUser, authChecked, roleChecked, isAdmin, refreshRole } = useMapAccess();
-  const displayNameSettings = useOwnDisplayName(currentUser?.id);
+  const { accountAccess, acceptTerms, recheckAccess } = useAccountAccess(currentUser?.id, refreshRole);
+  const withdrawalPending = typeof accountAccess?.deletePosts === "boolean";
+  const accountCanUseApp = accountAccess?.accepted && !withdrawalPending;
+  const canOpenWithoutAgreement = ["/terms", "/privacy", "/settings/withdraw"].includes(location.pathname.replace(/\/$/, ""));
+  const displayNameSettings = useOwnDisplayName(accountCanUseApp ? currentUser?.id : null);
   useEffect(() => {
-    if (!currentUser) return;
+    if (!currentUser || !accountCanUseApp || canOpenWithoutAgreement) return;
     const returnTo = takeLoginGuideDestination();
     if (returnTo && currentUser.user_metadata?.[loginGuidePreference] !== true) {
       navigate("/how-to-use", { replace: true, state: { returnTo } });
     }
-  }, [currentUser, navigate]);
+  }, [currentUser, accountCanUseApp, canOpenWithoutAgreement, navigate]);
   // スマホでキーボードが出ている間，下に固定した入力欄やボタンが隠れないよう高さを合わせる
   useKeyboardViewport();
   // マップ詳細（/maps/:id）かどうか．スマホでは地図を広く見せたいので，このヘッダーを出さない．
@@ -118,7 +126,7 @@ export default function App() {
         <Link to="/" className="mr-auto shrink-0 whitespace-nowrap py-1 text-xl font-black tracking-tight text-rose-400 sm:text-2xl">
           めもっぷ
         </Link>
-        {currentUser && (
+        {currentUser && accountCanUseApp && (
           <button
             type="button"
             onClick={handleNewMap}
@@ -132,15 +140,22 @@ export default function App() {
         )}
         <HeaderMenu
           key={JSON.stringify([location.key, currentUser?.id])}
-          currentUser={currentUser}
+          currentUser={accountCanUseApp ? currentUser : null}
           profile={displayNameSettings.profile}
-          isAdmin={isAdmin}
+          isAdmin={Boolean(accountCanUseApp && isAdmin)}
           showLogin={authChecked && !currentUser && location.pathname !== "/"}
         />
       </header>
 
       <main className="min-h-0 min-w-0 flex-1 overflow-x-hidden">
-        <Routes>
+        {currentUser && !canOpenWithoutAgreement && !accountCanUseApp ? (
+          !accountAccess ? <Loading />
+            : withdrawalPending ? <Navigate to="/settings/withdraw" replace />
+              : <AccountAgreement key={currentUser.id} accountAccess={accountAccess} acceptTerms={acceptTerms} recheckAccess={recheckAccess} />
+        ) : <Routes>
+          <Route path="/terms" element={<LegalPage />} />
+          <Route path="/privacy" element={<LegalPage privacy />} />
+          <Route path="/settings/withdraw" element={<AccountWithdrawal key={currentUser?.id} currentUser={currentUser} authChecked={authChecked} accountAccess={accountAccess} onPending={recheckAccess} />} />
           <Route path="/" element={mapList} />
           <Route path="/how-to-use" element={<HowToUse key={currentUser?.id} currentUser={currentUser} isAdmin={isAdmin} />} />
           <Route path="/feedback" element={<FeedbackReport key={currentUser?.id} currentUser={currentUser} authChecked={authChecked} />} />
@@ -207,7 +222,7 @@ export default function App() {
           <Route path="/test" element={<TestMapView />} />
 
           <Route path="*" element={<NotFound />} />
-        </Routes>
+        </Routes>}
       </main>
     </div>
   );

@@ -20,7 +20,7 @@ export default function AdminFeedbackReports({ isAdmin, roleChecked }) {
 
     async function loadReports() {
       let query = supabase.from("feedback_reports")
-        .select("id, title, content, created_at, user_id")
+        .select("id, title, content, created_at, user_id, author_withdrawn")
         .order("created_at", { ascending: false })
         .order("id", { ascending: false })
         .limit(PAGE_SIZE + 1);
@@ -76,7 +76,7 @@ export default function AdminFeedbackReports({ isAdmin, roleChecked }) {
                     {dateFormat.format(new Date(report.created_at))}
                   </time>
                   <p className="mt-1 break-all text-xs text-sub">
-                    投稿者　<AdminCreatorLink userId={report.user_id} email={report.creator_email} unknown="投稿者不明" />
+                    投稿者　<AdminCreatorLink userId={report.user_id} email={report.creator_email} unknown={report.author_withdrawn ? "退会済み" : "投稿者不明"} />
                   </p>
                   <p className="mt-3 text-sm leading-relaxed wrap-anywhere whitespace-pre-wrap text-ink">{report.content}</p>
                 </li>

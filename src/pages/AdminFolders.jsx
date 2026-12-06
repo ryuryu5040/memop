@@ -146,7 +146,7 @@ export default function AdminFolders({ isAdmin, roleChecked, refreshRole }) {
                   </span>
                 </Link>
                 <p className="break-all px-4 pb-3 text-xs text-slate-500">
-                  作成者　<AdminCreatorLink userId={folder.user_id} email={folder.creator_email} unknown="持ち主なし" />
+                  作成者　<AdminCreatorLink userId={folder.user_id} email={folder.creator_email} unknown={folder.owner_withdrawn ? "退会済み" : "持ち主なし"} />
                 </p>
               </li>
             ))}
