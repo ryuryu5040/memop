@@ -54,6 +54,7 @@ export default function FeedbackReports({ currentUserId, adminView = false, isAd
   const reports = result?.data?.slice(0, PAGE_SIZE) ?? [];
   const hasNextPage = result?.data?.length > PAGE_SIZE;
   const action = adminView ? "削除" : "取り下げ";
+  const actionLabel = adminView ? "削除する" : "取り下げる";
 
   function reloadReports() {
     setResult(null);
@@ -137,7 +138,7 @@ export default function FeedbackReports({ currentUserId, adminView = false, isAd
                         disabled={Boolean(pendingReportId)}
                         onClick={() => changeReport(report)}
                       >
-                        {pendingReportId === report.id ? `${action}中…` : `${action}する`}
+                        {pendingReportId === report.id ? `${action}中…` : actionLabel}
                       </button>
                     )}
                   </div>
