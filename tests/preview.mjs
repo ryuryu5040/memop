@@ -3,7 +3,7 @@ import http from "node:http";
 import os from "node:os";
 import { readFile } from "node:fs/promises";
 import { PGlite } from "@electric-sql/pglite";
-import { createServer } from "vite";
+import { build, createServer, preview } from "vite";
 import { TERMS_VERSION } from "../src/lib/terms.js";
 
 const db = new PGlite();
@@ -133,6 +133,19 @@ await db.query(`insert into public.pin_marks(pin_id,user_id,kind)
   select pin.id,$1,mark.kind from public.pins as pin, unnest(array['want','been']) as mark(kind)
   where pin.title in ('駅前のラーメン屋','角のカフェ','豊洲駅') and (mark.kind='want' or pin.title='駅前のラーメン屋')`,[owner]);
 
+await db.exec(await load("../supabase/migrations/20261202000000_feedback_reports.sql"));
+await db.exec(await load("../supabase/migrations/20261202060146_admin_content_creator_emails.sql"));
+await db.exec("alter table public.feedback_reports add column author_withdrawn boolean not null default false");
+await db.exec(await load("../supabase/migrations/20261208055201_feedback_report_history.sql"));
+await db.exec(await load("../supabase/migrations/20261208071610_feedback_report_restore.sql"));
+await db.query(`
+  insert into public.feedback_reports (id, user_id, title, content, author_withdrawn)
+  values
+    (gen_random_uuid(), $1, '作成者のサンプル報告', '報告履歴には本人にだけ表示される架空の報告です。', false),
+    (gen_random_uuid(), null, '投稿者未記録のサンプル報告', '管理者向け一覧で確認できる架空の報告です。', false),
+    (gen_random_uuid(), null, '退会した利用者のサンプル報告', '退会時にアカウントとの紐づけを外した架空の報告です。', true)
+`, [owner]);
+
 // ポートは環境変数で変えられる（すでに別の確認用サーバーが動いているときに使う）．
 const uiPort=Number(process.env.PREVIEW_UI_PORT??4179);
 const apiPort=Number(process.env.PREVIEW_API_PORT??55439);
@@ -145,18 +158,23 @@ const lanAddress=Object.values(os.networkInterfaces()).flat()
 if(lan&&!lanAddress)throw Error("LAN のアドレスが見つかりません。Wi-Fi につながっているか確認してください。");
 const bindHost=lan?"0.0.0.0":"127.0.0.1";
 const publicHost=lan?lanAddress:"127.0.0.1";
-const uiOrigin=`http://${publicHost}:${uiPort}`;
-const apiOrigin=`http://${publicHost}:${apiPort}`;
+// ホストされた確認用URLでは、画面と架空APIを同じオリジンから配信する。
+const hostedOrigin=process.env.PREVIEW_ORIGIN ? new URL(process.env.PREVIEW_ORIGIN).origin : null;
+const uiOrigin=hostedOrigin??`http://${publicHost}:${uiPort}`;
+const apiOrigin=hostedOrigin??`http://${publicHost}:${apiPort}`;
 function jwt(userId) {
   const enc=(x)=>Buffer.from(JSON.stringify(x)).toString("base64url");
   return `${enc({alg:"HS256",typ:"JWT"})}.${enc({sub:userId,aud:"authenticated",role:"authenticated",exp:Math.floor(Date.now()/1000)+3600})}.local-test-signature`;
 }
 function getUserId(req) {
-  try { return JSON.parse(Buffer.from(req.headers.authorization.split(" ")[1].split(".")[1],"base64url")).sub; }
+  try {
+    const id=JSON.parse(Buffer.from(req.headers.authorization.split(" ")[1].split(".")[1],"base64url")).sub;
+    return Object.hasOwn(demoEmails,id)?id:null;
+  }
   catch { return null; }
 }
 function user(id) { return {id,aud:"authenticated",email:demoEmails[id],app_metadata:{provider:"email"},user_metadata:{},created_at:new Date().toISOString()}; }
-const tables=new Set(["maps","pins","pin_comments","saved_maps","folders","saved_folders","pin_ratings","pin_marks","user_display_names","user_creation_restrictions"]);
+const tables=new Set(["maps","pins","pin_comments","saved_maps","folders","saved_folders","pin_ratings","pin_marks","user_display_names","user_creation_restrictions","feedback_reports"]);
 const ident=(value)=>{if(!/^[a-z_]+$/.test(value))throw Error("invalid column");return '"'+value+'"';};
 
 const api=http.createServer(async (req,res)=>{
@@ -168,12 +186,20 @@ const api=http.createServer(async (req,res)=>{
   if(url.pathname.startsWith("/login/")||url.pathname==="/auth/v1/authorize") {
     const adminLogin=url.pathname==="/login/admin";
     const id=adminLogin?admin:url.pathname.endsWith("owner")?owner:viewer;
-    const destination=adminLogin?"/admin/users":"/";
+    const destination=hostedOrigin
+      ? (adminLogin?"/admin/feedback-reports":"/feedback/history")
+      : (adminLogin?"/admin/users":"/");
+    if(hostedOrigin)acceptedTerms.add(id);
     res.writeHead(302,{Location:`${uiOrigin}${destination}#access_token=${jwt(id)}&refresh_token=fixture&expires_in=3600&token_type=bearer`});res.end();return;
   }
   const userId=getUserId(req);
   if(url.pathname==="/auth/v1/user") {res.setHeader("Content-Type","application/json");res.end(JSON.stringify(user(userId)));return;}
   if(url.pathname==="/auth/v1/logout") {res.end("{}");return;}
+  if(url.pathname==="/preview"&&hostedOrigin) {
+    res.setHeader("Content-Type","text/html; charset=utf-8");
+    res.end(`<!doctype html><html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>めもっぷ #69 動作確認</title><style>body{font:1rem/1.6 system-ui,sans-serif;margin:24px auto;padding:0 16px;max-width:32rem}a{display:block;padding:12px;border:1px solid #bbb;border-radius:8px}</style><h1>めもっぷ #69 動作確認</h1><p>架空のアカウントで報告履歴と管理画面を確認できます。</p><p><a href="/login/viewer">一般ユーザーAで確認する</a></p><p><a href="/login/owner">一般ユーザーBで確認する</a></p><p><a href="/login/admin">管理者で確認する</a></p></html>`);
+    return;
+  }
   if(url.pathname==="/") {
     const share=(await db.query("select token from private.map_share_tokens where map_id=$1",[unlisted])).rows[0].token;
     res.setHeader("Content-Type","text/html; charset=utf-8");res.end(`<h1>ローカル動作確認</h1><a href="${uiOrigin}">未ログインのTOP</a><p><a href="/login/viewer">閲覧ユーザーでログイン</a></p><p><a href="/login/owner">作成者でログイン</a></p><p><a href="/login/admin">管理者でログイン</a></p><p><a href="${uiOrigin}/maps/${unlisted}?share=${share}">URL限定公開の共有リンク</a></p>`);return;
@@ -194,6 +220,8 @@ const api=http.createServer(async (req,res)=>{
           return null;
         }
         if(name==="is_map_admin")return (await tx.query("select public.is_map_admin() value")).rows[0].value;
+        if(name==="admin_content_creator_emails")return (await tx.query(
+          "select * from public.admin_content_creator_emails($1::uuid[])", [data.target_user_ids])).rows;
         if(name==="admin_list_users")return (await tx.query(
           "select * from public.admin_list_users($1,$2)", [data.page_offset,data.page_limit])).rows;
         if(name==="admin_list_users_at_user")return (await tx.query(
@@ -212,6 +240,11 @@ const api=http.createServer(async (req,res)=>{
       for(const [key,filter] of url.searchParams) {
         if(["select","order","limit","offset","on_conflict"].includes(key))continue;
         if(key==="or") {
+          const cursor=filter.match(/^\(created_at\.lt\.([^,]+),and\(created_at\.eq\.\1,id\.lt\.([^,)]+)\)\)$/);
+          if(table==="feedback_reports"&&cursor) {
+            conditions.push(`(created_at,id)<(${val(cursor[1])},${val(cursor[2])})`);
+            continue;
+          }
           const ownOrUnowned=filter.match(/^\(user_id\.eq\.([^,]+),user_id\.is\.null\)$/);
           if(ownOrUnowned) { conditions.push(`(user_id=${val(ownOrUnowned[1])} or user_id is null)`); continue; }
           const match=filter.match(/^\(user_id\.eq\.([^,]+),id\.in\.\(([^)]+)\)\)$/);
@@ -259,11 +292,24 @@ const api=http.createServer(async (req,res)=>{
     res.writeHead(400,{"Content-Type":"application/json"});res.end(JSON.stringify({code:error.code??"test_api",message:error.message}));
   }
 });
-api.listen(apiPort,bindHost);
+api.listen(apiPort,hostedOrigin?"127.0.0.1":bindHost);
 process.env.VITE_SUPABASE_URL=apiOrigin;
 process.env.VITE_SUPABASE_PUBLISHABLE_KEY="sb_publishable_local_fixture";
-const vite=await createServer({server:{host:bindHost,port:uiPort,strictPort:true}});
-await vite.listen();
-console.log(`動作確認UI: ${uiOrigin}\n架空のユーザー・共有リンク（最初にここを開く）: ${apiOrigin}`);
+let vite;
+if(hostedOrigin) {
+  const apiTarget=`http://127.0.0.1:${apiPort}`;
+  await build();
+  vite=await preview({preview:{
+    host:"0.0.0.0",
+    port:uiPort,
+    strictPort:true,
+    allowedHosts:[new URL(hostedOrigin).hostname],
+    proxy:{"^/(preview$|login/|auth/v1/|rest/v1/)":apiTarget},
+  }});
+} else {
+  vite=await createServer({server:{host:bindHost,port:uiPort,strictPort:true}});
+  await vite.listen();
+}
+console.log(`動作確認UI: ${uiOrigin}\n架空のユーザー・共有リンク（最初にここを開く）: ${hostedOrigin?`${uiOrigin}/preview`:apiOrigin}`);
 async function close(){await vite.close();await new Promise(resolve=>api.close(resolve));await db.close();process.exit();}
 process.on("SIGINT",close);process.on("SIGTERM",close);
