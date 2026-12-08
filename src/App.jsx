@@ -17,7 +17,7 @@ import AdminMaps from "./pages/AdminMaps.jsx";
 import AdminFolders from "./pages/AdminFolders.jsx";
 import AdminUsers from "./pages/AdminUsers.jsx";
 import AdminComments from "./pages/AdminComments.jsx";
-import AdminFeedbackReports from "./pages/AdminFeedbackReports.jsx";
+import FeedbackReports from "./pages/FeedbackReports.jsx";
 import FeedbackReport from "./pages/FeedbackReport.jsx";
 import ProfileSettings from "./pages/ProfileSettings.jsx";
 import AccountAgreement from "./pages/AccountAgreement.jsx";
@@ -187,6 +187,10 @@ export default function App() {
           />
           <Route element={!authChecked ? <Loading /> : currentUser ? <Outlet /> : <Navigate to="/" replace />}>
             <Route
+              path="/feedback/history"
+              element={<FeedbackReports key={`feedback-history-${accessKey}`} currentUserId={currentUser?.id} />}
+            />
+            <Route
               path="/admin/maps"
               element={<AdminMaps key={accessKey} isAdmin={isAdmin} roleChecked={roleChecked} />}
             />
@@ -215,7 +219,7 @@ export default function App() {
             />
             <Route
               path="/admin/feedback-reports"
-              element={<AdminFeedbackReports key={accessKey} isAdmin={isAdmin} roleChecked={roleChecked} />}
+              element={<FeedbackReports key={`admin-feedback-${accessKey}`} adminView isAdmin={isAdmin} roleChecked={roleChecked} />}
             />
           </Route>
           {/* issue #28 用のテストページ追加 */}

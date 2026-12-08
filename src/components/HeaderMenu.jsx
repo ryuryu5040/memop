@@ -100,6 +100,11 @@ export default function HeaderMenu({ currentUser, profile, isAdmin, showLogin })
           <li>
             <NavLink to="/feedback" end className={linkClass}>要望・不具合報告</NavLink>
           </li>
+          {currentUser && (
+            <li>
+              <NavLink to="/feedback/history" end className={linkClass}>自分の報告履歴</NavLink>
+            </li>
+          )}
           <li>
             <NavLink to="/terms" end className={linkClass}>利用規約</NavLink>
           </li>
