@@ -94,7 +94,7 @@ test("報告者をログイン中の利用者として保存し、メールア�
   await assert.rejects(asUser(null, lookup, [viewer]), { code: "42501" });
 });
 
-test("本人の履歴、本文を保った取り下げ、管理者だけの削除をDBで制御する", async () => {
+test("本人の履歴、本文を保った取り下げと解除、管理者だけの削除をDBで制御する", async () => {
   await db.exec(await readFile(
     new URL("../supabase/migrations/20261208055201_feedback_report_history.sql", import.meta.url), "utf8",
   ));
@@ -104,7 +104,8 @@ test("本人の履歴、本文を保った取り下げ、管理者だけの削�
   await db.query("insert into auth.users (id, is_admin) values ($1, false)", [otherUser]);
   await asUser(otherUser, insertReport, [otherReport, "他の利用者の報告", "他の利用者の本文"]);
   const readReport = "select id, title, content, created_at, withdrawn from public.feedback_reports where id = $1";
-  const withdraw = "update public.feedback_reports set withdrawn = true where id = $1 returning id";
+  const withdraw = "update public.feedback_reports set withdrawn = true where id = $1 and not withdrawn returning id";
+  const restore = "update public.feedback_reports set withdrawn = false where id = $1 and withdrawn returning id";
   const remove = "delete from public.feedback_reports where id = $1 returning id";
 
   const { rows: [original] } = await asUser(viewer, readReport, [unusedId]);
@@ -124,8 +125,22 @@ test("本人の履歴、本文を保った取り下げ、管理者だけの削�
     assert.deepEqual((await asUser(actor, readReport, [unusedId])).rows, [{ ...original, withdrawn: true }]);
   }
   assert.deepEqual((await asUser(viewer, withdraw, [unusedId])).rows, []);
-  assert.deepEqual((await asUser(viewer,
-    "update public.feedback_reports set withdrawn = false where id = $1 returning id", [unusedId])).rows, []);
+  await db.exec(await readFile(
+    new URL("../supabase/migrations/20261208071610_feedback_report_restore.sql", import.meta.url), "utf8",
+  ));
+  assert.deepEqual((await asUser(otherUser, restore, [unusedId])).rows, []);
+  assert.deepEqual((await asUser(admin, restore, [unusedId])).rows, []);
+  assert.deepEqual((await asUser(otherUser, withdraw, [unusedId])).rows, []);
+  assert.deepEqual((await asUser(viewer, remove, [unusedId])).rows, []);
+  await assert.rejects(asUser(viewer,
+    "update public.feedback_reports set withdrawn = false, content = '改変' where id = $1",
+    [unusedId]), { code: "42501" });
+  assert.deepEqual((await asUser(viewer, restore, [unusedId])).rows, [{ id: unusedId }]);
+  for (const actor of [viewer, admin]) {
+    assert.deepEqual((await asUser(actor, readReport, [unusedId])).rows, [original]);
+  }
+  assert.deepEqual((await asUser(viewer, restore, [unusedId])).rows, []);
+  assert.deepEqual((await asUser(viewer, withdraw, [unusedId])).rows, [{ id: unusedId }]);
 
   assert.deepEqual((await asUser(admin, remove, [unusedId])).rows, [{ id: unusedId }]);
   assert.deepEqual((await asUser(admin, remove, [otherReport])).rows, [{ id: otherReport }]);

@@ -53,8 +53,6 @@ export default function FeedbackReports({ currentUserId, adminView = false, isAd
 
   const reports = result?.data?.slice(0, PAGE_SIZE) ?? [];
   const hasNextPage = result?.data?.length > PAGE_SIZE;
-  const action = adminView ? "削除" : "取り下げ";
-  const actionLabel = adminView ? "削除する" : "取り下げる";
 
   function reloadReports() {
     setResult(null);
@@ -63,9 +61,12 @@ export default function FeedbackReports({ currentUserId, adminView = false, isAd
 
   async function changeReport(report) {
     if (pendingReportId) return;
+    const action = adminView ? "削除" : report.withdrawn ? "取り下げの解除" : "取り下げ";
     const question = adminView
       ? `「${report.title}」を削除しますか？ 削除すると元に戻せません。`
-      : `「${report.title}」を取り下げますか？ 取り下げた後も報告内容は履歴に残ります。`;
+      : report.withdrawn
+        ? `「${report.title}」の取り下げを解除しますか？`
+        : `「${report.title}」を取り下げますか？ 取り下げた後も報告内容は履歴に残ります。`;
     if (!window.confirm(question)) return;
 
     setPendingReportId(report.id);
@@ -74,7 +75,7 @@ export default function FeedbackReports({ currentUserId, adminView = false, isAd
       const table = supabase.from("feedback_reports");
       const query = adminView
         ? table.delete()
-        : table.update({ withdrawn: true }).eq("user_id", currentUserId).eq("withdrawn", false);
+        : table.update({ withdrawn: !report.withdrawn }).eq("user_id", currentUserId).eq("withdrawn", report.withdrawn);
       const { data, error } = await query.eq("id", report.id).select("id").maybeSingle();
       if (error) throw error;
       if (!data) setActionError("報告の状態が変わりました。一覧を確認してください。");
@@ -131,16 +132,16 @@ export default function FeedbackReports({ currentUserId, adminView = false, isAd
                   <p className="mt-3 text-sm leading-relaxed wrap-anywhere whitespace-pre-wrap text-ink">{report.content}</p>
                   <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
                     <span className="text-sm font-medium text-sub">{report.withdrawn ? "取り下げ済み" : "送信済み"}</span>
-                    {(adminView || !report.withdrawn) && (
-                      <button
-                        type="button"
-                        className={adminView ? "btn btn-danger" : "btn"}
-                        disabled={Boolean(pendingReportId)}
-                        onClick={() => changeReport(report)}
-                      >
-                        {pendingReportId === report.id ? `${action}中…` : actionLabel}
-                      </button>
-                    )}
+                    <button
+                      type="button"
+                      className={adminView ? "btn btn-danger" : "btn"}
+                      disabled={Boolean(pendingReportId)}
+                      onClick={() => changeReport(report)}
+                    >
+                      {pendingReportId === report.id
+                        ? "処理中…"
+                        : adminView ? "削除する" : report.withdrawn ? "取り下げを解除する" : "取り下げる"}
+                    </button>
                   </div>
                 </li>
               ))}

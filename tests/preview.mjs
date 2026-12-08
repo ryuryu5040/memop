@@ -137,6 +137,7 @@ await db.exec(await load("../supabase/migrations/20261202000000_feedback_reports
 await db.exec(await load("../supabase/migrations/20261202060146_admin_content_creator_emails.sql"));
 await db.exec("alter table public.feedback_reports add column author_withdrawn boolean not null default false");
 await db.exec(await load("../supabase/migrations/20261208055201_feedback_report_history.sql"));
+await db.exec(await load("../supabase/migrations/20261208071610_feedback_report_restore.sql"));
 await db.query(`
   insert into public.feedback_reports (id, user_id, title, content, author_withdrawn)
   values
