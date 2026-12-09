@@ -1,3 +1,5 @@
+import { withdrawalPolicy } from "./withdrawalPolicy.js";
+
 export const guideSections = [
   {
     id: "display-name-guide",
@@ -46,6 +48,32 @@ export const guideSections = [
     ],
   },
   {
+    id: "folder-guide",
+    title: "フォルダでマップを整理する",
+    fields: [
+      {
+        id: "createFolder",
+        label: "フォルダの作成",
+        text: "ログインして、ホームまたはフォルダの中で「＋ フォルダ」を押します。名前を入力して「作成」を押すと、今開いている場所にフォルダができます。フォルダにはマップや子フォルダを入れられます。",
+      },
+      {
+        id: "moveMapToFolder",
+        label: "作成済みのマップを移動する方法",
+        text: "ホームの「マイマップ」で、自分が作成したマップの「⋮」メニューから「フォルダへ移動」を選びます。「マップを移動」で移動先を選び、「移動」を押します。",
+      },
+      {
+        id: "folderDestinations",
+        label: "選べる移動先",
+        text: "移動先には、自分で作ったフォルダ、保存したフォルダ、持ち主が設定されていない一部のフォルダが表示されます。フォルダからマップを出すときは「ホーム（フォルダに入れない）」を選びます。",
+      },
+      {
+        id: "deleteFolder",
+        label: "フォルダの削除と中身の移動先",
+        text: "自分が作成したフォルダの「⋮」メニューで「削除」を選び、確認画面で中身の移動先を確認します。フォルダを削除すると、直下のマップと子フォルダは親フォルダへ移動します。親フォルダがなければホームへ移動します。",
+      },
+    ],
+  },
+  {
     id: "share-map-guide",
     title: "地図の共有設定",
     fields: [
@@ -71,6 +99,43 @@ export const guideSections = [
       { id: "chooseDestination", label: "選べる移動先", text: "移動先は、自分で作成したマップやマイマップに保存したマップのうち、閲覧できる公開・URL限定公開マップから選べます。他の人の公開マップを選ぶには、「マイマップに保存」を押してください。" },
       { id: "useNavigation", label: "移動ボタンの使い方", text: "地図上のマップ移動ボタンをダブルクリックすると、設定したマップへ直接移動できます。スマホでは、ボタンをタップして詳細を開き、「（マップ名）へ移動」を押します。" },
     ],
+  },
+  {
+    id: "account-withdrawal-guide",
+    title: "退会する",
+    fields: [
+      {
+        id: "withdrawalSteps",
+        label: "退会画面への行き方と手順（1行につき1項目）",
+        list: true,
+        text: [
+          "ログインして、右上のメニューから「退会する」を選びます。",
+          "「確認へ進む」を押し、削除される内容と残る内容を確認します。",
+          "確認画面で「退会する」を押します。退会が完了するとログアウトします。",
+        ].join("\n"),
+      },
+      {
+        id: "withdrawalAccountData",
+        label: "削除されるアカウント情報",
+        text: withdrawalPolicy.account,
+      },
+      {
+        id: "withdrawalKeepPosts",
+        label: "残るマップ・ピン・フォルダ",
+        text: `${withdrawalPolicy.retainedMapsAndPins}残るマップ・ピン・フォルダは運営担当が管理します。`,
+      },
+      {
+        id: "withdrawalDeletePosts",
+        label: "削除されるマップ",
+        text: withdrawalPolicy.deletedMaps,
+      },
+      {
+        id: "withdrawalCommentsAndReports",
+        label: "コメントと不具合報告",
+        text: `${withdrawalPolicy.comments}${withdrawalPolicy.retainedData}`,
+      },
+    ],
+    link: { to: "/settings/withdraw", label: "退会画面を開く", className: "btn mt-4" },
   },
 ];
 

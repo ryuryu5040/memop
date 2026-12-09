@@ -24,7 +24,12 @@ Deno.serve(async (request) => {
   const bearer = /^Bearer (\S+)$/i.exec(authorization);
   if (!bearer) return json({ code: "sign_in_required" }, 401);
   const input = await request.json().catch(() => null);
-  if (typeof input?.deletePosts !== "boolean") return json({ code: "invalid_choice" }, 400);
+  const termsVersion = input?.termsVersion;
+  const deletePosts = input?.deletePosts;
+  const startArguments = typeof termsVersion === "string"
+    ? { terms_version: termsVersion }
+    : typeof deletePosts === "boolean" ? { remove_posts: deletePosts } : null;
+  if (!startArguments) return json({ code: "invalid_choice" }, 400);
 
   try {
     const { data: identity, error: identityError } = await admin.auth.getUser(bearer[1]);
@@ -33,9 +38,10 @@ Deno.serve(async (request) => {
       auth: authOptions,
       global: { headers: { Authorization: authorization } },
     });
-    const { error: startError } = await userClient.rpc("begin_account_withdrawal", { remove_posts: input.deletePosts });
+    const { error: startError } = await userClient.rpc("begin_account_withdrawal", startArguments);
     if (startError) {
       if (startError.message === "last_map_admin") return json({ code: startError.message }, 409);
+      if (startError.message === "withdrawal_terms_changed") return json({ code: startError.message }, 409);
       if (startError.code === "42501") return json({ code: "sign_in_required" }, 401);
       throw startError;
     }

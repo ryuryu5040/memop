@@ -4,9 +4,10 @@ import LogoutButton from "../components/LogoutButton.jsx";
 import TermsAgreement from "../components/TermsAgreement.jsx";
 
 export default function AccountAgreement({ accountAccess, acceptTerms, recheckAccess }) {
-  const [agreed, setAgreed] = useState(false);
+  const [agreedVersion, setAgreedVersion] = useState(null);
   const [submitting, setSubmitting] = useState(false);
   const [failed, setFailed] = useState(false);
+  const agreed = Boolean(agreedVersion && agreedVersion === accountAccess.termsVersion);
 
   async function handleConfirm(event) {
     event.preventDefault();
@@ -14,7 +15,7 @@ export default function AccountAgreement({ accountAccess, acceptTerms, recheckAc
     setSubmitting(true);
     setFailed(false);
     try {
-      await acceptTerms();
+      await acceptTerms(agreedVersion);
     } catch {
       setFailed(true);
     } finally {
@@ -33,7 +34,7 @@ export default function AccountAgreement({ accountAccess, acceptTerms, recheckAc
           </>
         ) : (
           <form onSubmit={handleConfirm} className="space-y-4">
-            <TermsAgreement checked={agreed} onChange={setAgreed} disabled={submitting} />
+            <TermsAgreement agreedVersion={agreedVersion} onChange={setAgreedVersion} disabled={submitting} version={accountAccess.termsVersion} />
             {(failed || accountAccess.agreementError) && <p role="alert" className="notice-error">同意を保存できませんでした。ページを読み込み直してお試しください。</p>}
             <button type="submit" className="btn btn-primary" disabled={!agreed || submitting}>
               {submitting ? "確認中…" : "同意して利用する"}

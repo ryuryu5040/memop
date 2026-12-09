@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { supabase } from "./supabase.js";
-import { TERMS_VERSION, clearQueuedTermsAgreement, hasQueuedTermsAgreement } from "./terms.js";
+import { clearQueuedTermsAgreement, hasQueuedTermsAgreement } from "./terms.js";
 
 export function useAccountAccess(userId, refreshRole) {
   const [result, setResult] = useState(null);
@@ -8,16 +8,19 @@ export function useAccountAccess(userId, refreshRole) {
 
   useEffect(() => {
     if (!userId) return;
-    const controller = new AbortController();
+    let controller;
     async function load() {
+      controller?.abort();
+      controller = new AbortController();
+      const { signal } = controller;
       try {
-        const response = await supabase.rpc("account_access_state").abortSignal(controller.signal);
-        if (controller.signal.aborted) return;
+        const response = await supabase.rpc("account_access_state").abortSignal(signal);
+        if (signal.aborted) return;
         if (response.error) throw response.error;
         const state = response.data;
-        if (!state.accepted && state.deletePosts === null && hasQueuedTermsAgreement()) {
-          const { error } = await supabase.rpc("accept_terms", { terms_version: TERMS_VERSION }).abortSignal(controller.signal);
-          if (controller.signal.aborted) return;
+        if (!state.accepted && state.deletePosts === null && hasQueuedTermsAgreement(state.termsVersion)) {
+          const { error } = await supabase.rpc("accept_terms", { terms_version: state.termsVersion }).abortSignal(signal);
+          if (signal.aborted) return;
           if (error) {
             clearQueuedTermsAgreement();
             setResult({ userId, ...state, agreementError: true });
@@ -29,11 +32,15 @@ export function useAccountAccess(userId, refreshRole) {
         clearQueuedTermsAgreement();
         setResult({ userId, ...state });
       } catch {
-        if (!controller.signal.aborted) setResult({ userId, error: true });
+        if (!signal.aborted) setResult({ userId, error: true });
       }
     }
     load();
-    return () => controller.abort();
+    window.addEventListener("focus", load);
+    return () => {
+      controller?.abort();
+      window.removeEventListener("focus", load);
+    };
   }, [userId, refreshRole, reload]);
 
   function recheckAccess() {
@@ -41,8 +48,8 @@ export function useAccountAccess(userId, refreshRole) {
     setReload((value) => value + 1);
   }
 
-  async function acceptTerms() {
-    const { error } = await supabase.rpc("accept_terms", { terms_version: TERMS_VERSION });
+  async function acceptTerms(version) {
+    const { error } = await supabase.rpc("accept_terms", { terms_version: version });
     if (error) throw error;
     refreshRole();
     recheckAccess();
