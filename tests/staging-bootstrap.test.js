@@ -677,6 +677,161 @@ test("空DBの初期化SQLが完走し、公開・共有・管理者の権限を
       assert.equal((await getLegalDocuments()).updatedOn, "2027-01-02");
       await db.exec("reset role");
     });
+
+    await t.test("フォルダを閲覧できる他の利用者に共通の権限を適用し、中のマップに権限を広げない", async () => {
+      const editor = "00000000-0000-4000-8000-000000000004";
+      const addFolder = async (userId, name, visibility, parent = null) => (
+        await db.query(`insert into public.folders (user_id, name, visibility, parent_folder_id)
+          values ($1, $2, $3, $4) returning id, visibility`, [userId, name, visibility, parent])
+      ).rows[0];
+      const addMap = (userId, folderId, visibility) => db.query(`insert into public.maps (user_id, folder_id, title, image_url, visibility)
+        values ($1, $2, '共有フォルダ用のマップ', 'test.png', $3) returning id`, [userId, folderId, visibility]);
+      const canReadFolder = async (folderId) => (await db.query("select id from public.folders where id = $1", [folderId])).rows.length === 1;
+      const changeSharedRole = (folderId, role) => db.query("update public.folders set shared_role = $2 where id = $1 returning id", [folderId, role]);
+      const saveFolder = (userId, folderId) => db.query("insert into public.saved_folders (user_id, folder_id) values ($1, $2)", [userId, folderId]);
+      const refreshFolderShare = (folderId, token) => db.query("select public.refresh_saved_folder_share($1, $2)", [folderId, token]);
+      const canEdit = async (folderId) => (await db.query("select public.can_edit_folder($1) allowed", [folderId])).rows[0].allowed;
+      const sessions = new Map();
+      const asUser = async (userId = "", share = {}) => {
+        await db.exec(userId ? "reset role; set role authenticated" : "reset role; set role anon");
+        await db.query(`select set_config('request.jwt.claim.sub', $1, false), set_config('request.headers', $2, false),
+          set_config('request.jwt.claims', $3, false)`, [userId, JSON.stringify(share), JSON.stringify({ session_id: sessions.get(userId) })]);
+      };
+      const tokenFor = async (folderId) => (await db.query("select public.get_folder_share_token($1) token", [folderId])).rows[0].token;
+      const shareHeaders = (folderId, token) => ({ "x-folder-share-id": folderId, "x-folder-share-token": token });
+      const rename = async (folderId, previous, next) => (
+        await db.query("select public.rename_folder($1, $2, $3) folder", [folderId, previous, next])
+      ).rows[0].folder;
+
+      const { rows: [{ id: legacyId }] } = await db.query(
+        "insert into public.folders (user_id, name) values ($1, '既存共有フォルダ') returning id", [owner],
+      );
+      await saveFolder(visitor, legacyId);
+      await db.query("insert into auth.users (id, email) values ($1, 'editor@example.invalid')", [editor]);
+      await db.exec(await readFile(new URL("../supabase/migrations/20261209035545_folder_access.sql", import.meta.url), "utf8"));
+      for (const userId of [owner, visitor, editor, admin]) {
+        const { rows: [session] } = await db.query("insert into auth.sessions (user_id) values ($1) returning id", [userId]);
+        sessions.set(userId, session.id);
+        await asUser(userId);
+        await db.query("select public.accept_terms($1)", [`${TERMS_VERSION}.2`]);
+        await db.exec("reset role");
+      }
+
+      await asUser(owner);
+      const { rows: [privateFolder] } = await db.query(
+        "insert into public.folders (user_id, name) values ($1, '新規フォルダ') returning id, visibility, shared_role", [owner],
+      );
+      assert.equal(privateFolder.visibility, "private");
+      assert.equal(privateFolder.shared_role, "viewer");
+      const publicFolder = await addFolder(owner, "公開の子フォルダ", "public", privateFolder.id);
+      const unlistedFolder = await addFolder(owner, "限定公開のフォルダ", "unlisted");
+      const privateChild = await addFolder(owner, "非公開の子フォルダ", "private", publicFolder.id);
+      const { rows: [privateMapInPublic] } = await addMap(owner, publicFolder.id, "private");
+      const { rows: [unlistedMapInPublic] } = await addMap(owner, publicFolder.id, "unlisted");
+      const { rows: [publicMapInPrivate] } = await addMap(owner, privateFolder.id, "public");
+      const token = await tokenFor(unlistedFolder.id);
+      assert.ok(token);
+      assert.notEqual(token, unlistedFolder.id);
+      assert.equal((await changeSharedRole(unlistedFolder.id, "editor")).rows.length, 1);
+      await assert.rejects(changeSharedRole(privateFolder.id, "editor"), { code: "23514" });
+
+      await asUser();
+      assert.equal(await canReadFolder(publicFolder.id), true);
+      assert.equal(await canReadFolder(privateFolder.id), false);
+      assert.equal(await canReadFolder(privateChild.id), false);
+      assert.equal(await canReadFolder(legacyId), false);
+      assert.equal(await canReadFolder(unlistedFolder.id), false);
+      assert.equal(await tokenFor(unlistedFolder.id), null);
+      await asUser("", shareHeaders(legacyId, legacyId));
+      assert.equal(await canReadFolder(legacyId), true);
+      await asUser("", shareHeaders(unlistedFolder.id, unlistedFolder.id));
+      assert.equal(await canReadFolder(unlistedFolder.id), false);
+      await asUser("", shareHeaders(unlistedFolder.id, token));
+      assert.equal(await canReadFolder(unlistedFolder.id), true);
+      await assert.rejects(canEdit(unlistedFolder.id), { code: "42501" });
+      assert.equal(await canReadFolder(legacyId), false);
+      assert.deepEqual((await db.query("select id from public.maps where id = any($1::uuid[])", [[
+        privateMapInPublic.id, unlistedMapInPublic.id, publicMapInPrivate.id,
+      ]])).rows, [{ id: publicMapInPrivate.id }]);
+
+      await asUser(visitor);
+      assert.equal(await canReadFolder(legacyId), true);
+      assert.equal(await canReadFolder(unlistedFolder.id), false);
+      assert.equal(await rename(unlistedFolder.id, "限定公開のフォルダ", "改名不可"), null);
+      await assert.rejects(addFolder(visitor, "追加不可", "private", unlistedFolder.id), { code: "42501" });
+      await assert.rejects(addMap(visitor, publicFolder.id, "public"), /folder_edit_required/);
+      assert.equal((await changeSharedRole(publicFolder.id, "editor")).rows.length, 0);
+      await asUser(visitor, shareHeaders(unlistedFolder.id, token));
+      assert.equal(await canEdit(unlistedFolder.id), true);
+      await asUser(visitor, shareHeaders(unlistedFolder.id, publicFolder.id));
+      assert.equal(await canEdit(unlistedFolder.id), false);
+      await assert.rejects(addMap(visitor, unlistedFolder.id, "public"), /folder_edit_required/);
+      await asUser(visitor, shareHeaders(unlistedFolder.id, token));
+      await saveFolder(visitor, unlistedFolder.id);
+      await asUser(visitor);
+      assert.equal(await canEdit(unlistedFolder.id), true);
+
+      await asUser(editor);
+      assert.equal(await canEdit(unlistedFolder.id), false);
+      await asUser(editor, shareHeaders(unlistedFolder.id, token));
+      assert.equal(await canEdit(unlistedFolder.id), true);
+      assert.equal((await rename(unlistedFolder.id, "限定公開のフォルダ", "編集者が変更")).name, "編集者が変更");
+      const added = await addFolder(editor, "編集者の子フォルダ", "private", unlistedFolder.id);
+      assert.equal(added.visibility, "private");
+      const { rows: [ownEditorMap] } = await addMap(editor, unlistedFolder.id, "public");
+      await db.query("update public.maps set folder_id = null where id = $1", [ownEditorMap.id]);
+      assert.equal((await db.query("update public.maps set folder_id = $1 where id = $2 returning id", [unlistedFolder.id, ownEditorMap.id])).rows.length, 1);
+      assert.equal((await db.query("update public.folders set visibility = 'public' where id = $1 returning id", [unlistedFolder.id])).rows.length, 0);
+      assert.equal((await db.query("select public.delete_folder($1, null) deleted", [unlistedFolder.id])).rows[0].deleted, false);
+      assert.equal((await changeSharedRole(unlistedFolder.id, "viewer")).rows.length, 0);
+
+      await asUser(owner);
+      await changeSharedRole(publicFolder.id, "editor");
+      for (const userId of [visitor, editor]) {
+        await asUser(userId);
+        assert.equal(await canEdit(publicFolder.id), true);
+      }
+      await asUser(owner);
+      await changeSharedRole(publicFolder.id, "viewer");
+      await asUser(visitor);
+      assert.equal(await canEdit(publicFolder.id), false);
+      await assert.rejects(db.query("insert into public.saved_folders (user_id, folder_id, share_generation) values ($1, $2, 1)",
+        [visitor, publicFolder.id]), { code: "42501" });
+      await saveFolder(visitor, publicFolder.id);
+      await asUser(owner);
+      await db.query("update public.folders set visibility = 'unlisted', shared_role = 'editor' where id = $1", [publicFolder.id]);
+      const newPublicFolderToken = await tokenFor(publicFolder.id);
+      await asUser(visitor);
+      assert.equal(await canReadFolder(publicFolder.id), false);
+      assert.equal(await canEdit(publicFolder.id), false);
+      assert.equal(await tokenFor(publicFolder.id), null);
+      await refreshFolderShare(publicFolder.id, token);
+      assert.equal(await canReadFolder(publicFolder.id), false);
+      await refreshFolderShare(publicFolder.id, newPublicFolderToken);
+      assert.equal(await canReadFolder(publicFolder.id), true);
+      assert.equal(await canEdit(publicFolder.id), true);
+
+      await asUser(admin);
+      assert.equal(await canReadFolder(privateFolder.id), true);
+      assert.equal((await rename(privateFolder.id, "新規フォルダ", "管理者が変更")).name, "管理者が変更");
+      await addFolder(admin, "管理者の子フォルダ", "private", privateFolder.id);
+      await addMap(admin, privateFolder.id, "private");
+      assert.equal((await db.query("update public.folders set visibility = 'private', shared_role = 'viewer' where id = $1 returning id", [unlistedFolder.id])).rows.length, 1);
+      await asUser(visitor, shareHeaders(unlistedFolder.id, token));
+      assert.equal(await canReadFolder(unlistedFolder.id), false);
+      await asUser(owner);
+      await db.query("update public.folders set visibility = 'unlisted', shared_role = 'editor' where id = $1", [unlistedFolder.id]);
+      assert.notEqual(await tokenFor(unlistedFolder.id), token);
+      await asUser(visitor, shareHeaders(unlistedFolder.id, token));
+      assert.equal(await canReadFolder(unlistedFolder.id), false);
+      await asUser(editor, shareHeaders(unlistedFolder.id, token));
+      assert.equal(await canReadFolder(unlistedFolder.id), false);
+      await asUser(admin);
+      assert.equal((await db.query("select public.delete_folder($1, null) deleted", [unlistedFolder.id])).rows[0].deleted, true);
+      assert.equal((await db.query("select folder_id from public.maps where id = $1", [ownEditorMap.id])).rows[0].folder_id, null);
+      assert.equal((await db.query("select parent_folder_id from public.folders where id = $1", [added.id])).rows[0].parent_folder_id, null);
+      await db.exec("reset role");
+    });
   } finally {
     await db.close();
   }

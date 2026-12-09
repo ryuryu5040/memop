@@ -101,13 +101,8 @@ export default function App() {
     </div>
   );
 
-  // 今フォルダの中にいる場合，「新しいマップ」もそのフォルダの中に作られるようにする．
-  // ヘッダーは <Routes> の外にあって :folderId を直接は受け取れないので，
-  // 今のURLから読み取る．
-  const folderMatch = location.pathname.match(/^\/folders\/([^/]+)/);
-  const newMapHref = folderMatch
-    ? `/maps/new?folder=${folderMatch[1]}`
-    : "/maps/new";
+  // フォルダ内の作成ボタンは、そのフォルダを編集できる場合に一覧側で表示する。
+  const isFolderPage = /^\/folders\/[^/]+\/?$/.test(location.pathname);
 
   async function handleNewMap() {
     const {
@@ -119,7 +114,7 @@ export default function App() {
       return;
     }
 
-    navigate(newMapHref);
+    navigate("/maps/new");
   }
 
   return (
@@ -130,7 +125,7 @@ export default function App() {
         <Link to="/" className="mr-auto shrink-0 whitespace-nowrap py-1 text-xl font-black tracking-tight text-rose-400 sm:text-2xl">
           めもっぷ
         </Link>
-        {currentUser && accountCanUseApp && (
+        {currentUser && accountCanUseApp && !isFolderPage && (
           <button
             type="button"
             onClick={handleNewMap}

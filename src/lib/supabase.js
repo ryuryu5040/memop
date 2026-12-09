@@ -1,5 +1,6 @@
 import { createClient } from "@supabase/supabase-js";
 import { addMapShareHeaders } from "./mapShareAccess.js";
+import { addFolderShareHeaders } from "./folderShareAccess.js";
 
 /**
  * Supabase への接続設定．
@@ -34,6 +35,6 @@ if (!url || !key) {
 export const supabase = createClient(url, key, {
   global: {
     // RLS が共有リンクの対象を確認できるようにする。ログインの認証情報は SDK に任せる。
-    fetch: (input, init) => fetch(input, addMapShareHeaders(input, init, url)),
+    fetch: (input, init) => fetch(input, addFolderShareHeaders(input, addMapShareHeaders(input, init, url), url)),
   },
 });
