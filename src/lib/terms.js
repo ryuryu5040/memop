@@ -1,4 +1,4 @@
-export const TERMS_VERSION = "2026-12-06";
+export const TERMS_VERSION = "2026-12-09";
 
 const pendingAgreement = "memop-pending-terms-agreement";
 

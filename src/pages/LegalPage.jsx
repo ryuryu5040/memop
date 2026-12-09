@@ -1,5 +1,6 @@
 import { Link } from "react-router-dom";
 import { TERMS_VERSION } from "../lib/terms.js";
+import { withdrawalPolicy } from "../lib/withdrawalPolicy.js";
 
 const contactEmail = import.meta.env.VITE_MEMOP_CONTACT_EMAIL?.trim();
 
@@ -29,7 +30,8 @@ export default function LegalPage({ privacy = false }) {
               <p>投稿はマップの公開設定に沿って表示されます。メールアドレスや連携アカウント情報は一般利用者向けに表示しません。管理者は、アカウント管理や報告への対応に必要な範囲で、登録情報と報告を確認します。</p>
             </LegalSection>
             <LegalSection title="退会と削除">
-              <p>退会すると、めもっぷのアカウント情報と、残る投稿・不具合報告から本人のアカウントへの紐づけが削除されます。投稿本文や画像に入力された個人情報の削除を希望する場合は、運営担当へお知らせください。</p>
+              <p>{withdrawalPolicy.account}</p>
+              <p>{withdrawalPolicy.retainedData}投稿本文や画像に入力された個人情報の削除を希望する場合は、運営担当へお知らせください。</p>
             </LegalSection>
             <LegalSection title="お問い合わせ">
               <p>ログイン中はアプリ内の<Link to="/feedback" className="text-accent-strong underline">「要望・不具合報告」</Link>から運営担当に連絡できます。報告するときは、対応に必要な情報だけを記載してください。</p>
@@ -52,7 +54,10 @@ export default function LegalPage({ privacy = false }) {
               <p>管理者は、個人情報が記載された投稿への対応、権利侵害や迷惑行為への対応、その他サービスの運営に必要な場合に、投稿の編集・削除やアカウントの利用停止を行うことがあります。</p>
             </LegalSection>
             <LegalSection title="退会と投稿">
-              <p>退会時に内容を確認し、投稿を残すか、削除を希望するかを選べます。作成したマップ・ピンは原則として残ります。残すことに了承いただいた投稿は、本人のアカウントとの紐づけを外したうえで、従来の公開範囲で表示・管理されます。選択できる削除対象と例外は退会画面で確認できます。</p>
+              <p>{withdrawalPolicy.account}</p>
+              <p>{withdrawalPolicy.deletedMaps}</p>
+              <p>{withdrawalPolicy.retainedMapsAndPins}{withdrawalPolicy.comments}</p>
+              <p>{withdrawalPolicy.retainedData}残るマップ・ピン・フォルダは運営担当が管理します。</p>
             </LegalSection>
           </>
         )}

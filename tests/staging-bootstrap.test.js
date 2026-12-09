@@ -338,8 +338,9 @@ test("空DBの初期化SQLが完走し、公開・共有・管理者の権限を
           [user, JSON.stringify({ session_id: session })]);
       };
       const state = async () => (await db.query("select public.account_access_state() state")).rows[0].state;
-      const accept = (version = TERMS_VERSION) => db.query("select public.accept_terms($1)", [version]);
-      const begin = (remove) => db.query("select public.begin_account_withdrawal($1)", [remove]);
+      const legacyTermsVersion = "2026-12-06";
+      const accept = (version = legacyTermsVersion) => db.query("select public.accept_terms($1)", [version]);
+      const begin = (remove) => db.query("select public.begin_account_withdrawal($1::boolean)", [remove]);
       const addMap = async (author, title, image = "external.png", visibility = "public", folder = null) => (
         await db.query(
           "insert into public.maps (user_id, title, image_url, visibility, folder_id) values ($1, $2, $3, $4, $5) returning id",
@@ -462,7 +463,112 @@ test("空DBの初期化SQLが完走し、公開・共有・管理者の権限を
       assert.equal((await db.query("select owner_withdrawn from public.admin_list_folders(0, 51) where id = $1", [retainedFolder.id])).rows[0].owner_withdrawn, true);
       await db.query("select public.admin_set_map_admin($1, false)", [owner]);
       await assert.rejects(begin(false), { message: "last_map_admin" });
+
+      const legacyPending = "80000000-0000-4000-8000-000000000003";
+      const legacySession = "90000000-0000-4000-8000-000000000003";
+      const newDeparture = "80000000-0000-4000-8000-000000000004";
+      const newSession = "90000000-0000-4000-8000-000000000004";
+      const privateImage = "https://example.test/storage/v1/object/public/map-images/private-withdrawal.webp";
+      const publicImage = "https://example.test/storage/v1/object/public/map-images/public-withdrawal.webp";
+      const publicImageId = "70000000-0000-4000-8000-000000000002";
+      const publicImageCopy = `account-withdrawal/${publicImageId}`;
+      await db.exec("reset role; select set_config('request.jwt.claim.sub', '', false)");
+      await db.query("insert into auth.users (id) values ($1), ($2)", [legacyPending, newDeparture]);
+      await db.query("insert into auth.sessions (id, user_id) values ($1, $2), ($3, $4)", [legacySession, legacyPending, newSession, newDeparture]);
+      const legacyMap = await addMap(legacyPending, "移行前に残すと選んだ非公開マップ", "external.png", "private");
+      await changeRole("authenticated", legacyPending, legacySession);
+      await begin(false);
+
+      await db.exec("reset role; select set_config('request.jwt.claim.sub', '', false)");
+      await db.exec(await readFile(
+        new URL("../supabase/migrations/20261209025543_withdrawal_visibility_policy.sql", import.meta.url), "utf8",
+      ));
+      await changeRole("authenticated", legacyPending, legacySession);
+      assert.deepEqual(await state(), { accepted: false, deletePosts: false, withdrawalPolicy: "legacy" });
+      await begin(false);
+      await assert.rejects(begin(true), { message: "withdrawal_terms_changed" });
+      await changeRole("service_role");
+      await prepare(legacyPending);
+      await finish(legacyPending);
       await db.exec("reset role");
+      assert.deepEqual((await db.query("select user_id, visibility from public.maps where id = $1", [legacyMap])).rows, [
+        { user_id: null, visibility: "private" },
+      ]);
+
+      await db.query("insert into storage.objects (bucket_id, name, owner_id) values ('map-images', 'private-withdrawal.webp', $1)", [newDeparture]);
+      await db.query("insert into storage.objects (id, bucket_id, name, owner_id) values ($1, 'map-images', 'public-withdrawal.webp', $2)", [publicImageId, newDeparture]);
+      const publicMapToKeep = await addMap(newDeparture, "公開のまま残るマップ", publicImage);
+      const privateMapToDelete = await addMap(newDeparture, "削除する非公開マップ", privateImage, "private");
+      const linkedMapToDelete = await addMap(newDeparture, "削除するURL限定公開マップ", "external.png", "unlisted");
+      const otherMap = await addMap(visitor, "別の作成者のマップ");
+      const { rows: newPins } = await db.query(`
+        insert into public.pins (map_id, user_id, title, creator_username, x, y)
+        values ($1,$5,'公開マップの本人のピン','old-handle',.5,.5),
+               ($1,$6,'公開マップの他の人のピン',null,.5,.5),
+               ($2,$6,'非公開マップの他の人のピン',null,.5,.5),
+               ($3,$6,'URL限定公開マップの他の人のピン',null,.5,.5),
+               ($4,$5,'別の作成者のマップに追加した本人のピン','old-handle',.5,.5)
+        returning id, map_id
+      `, [publicMapToKeep, privateMapToDelete, linkedMapToDelete, otherMap, newDeparture, visitor]);
+      for (const { id } of newPins) {
+        await db.query(`
+          insert into public.pin_comments (pin_id, user_id, content)
+          values ($1, $2, '本人のコメント'), ($1, $3, '他の人のコメント')
+        `, [id, newDeparture, visitor]);
+      }
+      await db.query("insert into public.folders (user_id, name) values ($1, '引き継ぐフォルダ')", [newDeparture]);
+      await db.query("insert into public.feedback_reports (id, title, content, user_id) values (gen_random_uuid(), '引き継ぐ報告', '本文', $1)", [newDeparture]);
+
+      const startNew = (version = TERMS_VERSION) => db.query("select public.begin_account_withdrawal($1::text)", [version]);
+      await changeRole("anon");
+      await assert.rejects(startNew(), { code: "42501" });
+      await changeRole("authenticated", admin, adminSession);
+      assert.equal((await state()).accepted, false);
+      await accept(TERMS_VERSION);
+      assert.equal((await state()).accepted, true);
+      await assert.rejects(startNew(), { message: "last_map_admin" });
+      await changeRole("authenticated", newDeparture, newSession);
+      await assert.rejects(begin(false), { message: "withdrawal_terms_changed" });
+      await assert.rejects(startNew(legacyTermsVersion), { message: "withdrawal_terms_changed" });
+      assert.deepEqual(await state(), { accepted: false, deletePosts: null, withdrawalPolicy: null });
+      await startNew();
+      await startNew();
+      await assert.rejects(begin(false), { message: "withdrawal_terms_changed" });
+      assert.deepEqual(await state(), { accepted: false, deletePosts: false, withdrawalPolicy: "visibility" });
+
+      await changeRole("service_role");
+      assert.deepEqual((await db.query("select * from public.account_withdrawal_image_copies($1)", [newDeparture])).rows, [
+        { source: "public-withdrawal.webp", destination: publicImageCopy, copied: false },
+      ]);
+      await assert.rejects(prepare(newDeparture), { message: "withdrawal_images_not_copied" });
+      await db.exec("reset role");
+      assert.equal((await db.query("select id from public.maps where id in ($1, $2)", [privateMapToDelete, linkedMapToDelete])).rows.length, 2);
+      await db.query("insert into storage.objects (bucket_id, name) values ('map-images', $1)", [publicImageCopy]);
+      await changeRole("service_role");
+      const expectedCleanup = [{ files: ["private-withdrawal.webp", "public-withdrawal.webp"] }];
+      assert.deepEqual((await prepare(newDeparture)).rows, expectedCleanup);
+      assert.deepEqual((await prepare(newDeparture)).rows, expectedCleanup);
+      await db.exec("reset role; delete from storage.objects where name in ('private-withdrawal.webp', 'public-withdrawal.webp')");
+      await changeRole("service_role");
+      await finish(newDeparture);
+      await db.exec("reset role");
+      assert.deepEqual((await db.query("select id from public.maps where id in ($1, $2)", [privateMapToDelete, linkedMapToDelete])).rows, []);
+      assert.deepEqual((await db.query("select user_id, visibility from public.maps where id = $1", [publicMapToKeep])).rows, [{ user_id: null, visibility: "public" }]);
+      assert.equal((await db.query("select image_url from public.maps where id = $1", [publicMapToKeep])).rows[0].image_url.endsWith(publicImageCopy), true);
+      for (const [index, pin] of newPins.entries()) {
+        const { rows: pins } = await db.query("select user_id, creator_username from public.pins where id = $1", [pin.id]);
+        const { rows: comments } = await db.query("select user_id, content from public.pin_comments where pin_id = $1", [pin.id]);
+        if (index === 2 || index === 3) {
+          assert.deepEqual(pins, []);
+          assert.deepEqual(comments, []);
+        } else {
+          assert.deepEqual(pins, [{ user_id: index === 1 ? visitor : null, creator_username: null }]);
+          assert.deepEqual(comments, [{ user_id: visitor, content: "他の人のコメント" }]);
+        }
+      }
+      assert.deepEqual((await db.query("select user_id, owner_withdrawn from public.folders where name = '引き継ぐフォルダ'")).rows, [{ user_id: null, owner_withdrawn: true }]);
+      assert.deepEqual((await db.query("select user_id, author_withdrawn from public.feedback_reports where title = '引き継ぐ報告'")).rows, [{ user_id: null, author_withdrawn: true }]);
+      assert.deepEqual((await db.query("select id from auth.users where id = $1", [newDeparture])).rows, []);
     });
   } finally {
     await db.close();

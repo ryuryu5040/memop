@@ -3,20 +3,21 @@ import { Link, useNavigate } from "react-router-dom";
 import AuthButton from "../components/AuthButton.jsx";
 import Loading from "../components/Loading.jsx";
 import { supabase } from "../lib/supabase.js";
+import { TERMS_VERSION } from "../lib/terms.js";
 import { showToast } from "../lib/toast.js";
+import { withdrawalPolicy } from "../lib/withdrawalPolicy.js";
 
 export default function AccountWithdrawal({ currentUser, authChecked, accountAccess, onPending }) {
   const navigate = useNavigate();
-  const [deletePosts, setDeletePosts] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [message, setMessage] = useState("");
   const [needsStatusRefresh, setNeedsStatusRefresh] = useState(false);
-  const [savedChoice, setSavedChoice] = useState(null);
+  const [savedWithdrawal, setSavedWithdrawal] = useState(null);
   const confirmTitle = useRef(null);
-  const pendingChoice = savedChoice ?? accountAccess?.deletePosts ?? null;
-  const pending = pendingChoice !== null;
-  const choice = pendingChoice ?? deletePosts;
+  const withdrawal = savedWithdrawal ?? accountAccess;
+  const pending = typeof withdrawal?.deletePosts === "boolean";
+  const legacyPending = pending && withdrawal.withdrawalPolicy !== "visibility";
 
   useEffect(() => {
     if (confirming) confirmTitle.current?.focus();
@@ -28,13 +29,19 @@ export default function AccountWithdrawal({ currentUser, authChecked, accountAcc
     setSubmitting(true);
     setMessage("");
     try {
-      const { error } = await supabase.functions.invoke("withdraw-account", { body: { deletePosts: choice } });
+      const body = legacyPending
+        ? { deletePosts: withdrawal.deletePosts }
+        : { termsVersion: TERMS_VERSION };
+      const { error } = await supabase.functions.invoke("withdraw-account", { body });
       if (error) {
         const detail = await error.context?.json?.().catch(() => null);
         if (detail?.code === "last_map_admin") {
           setMessage("最後の管理者は退会できません。先に別の利用者を管理者にしてください。");
         } else if (detail?.code === "sign_in_required") {
           setMessage("ログイン状態を確認できませんでした。ログインし直してからお試しください。");
+        } else if (detail?.code === "withdrawal_terms_changed") {
+          setNeedsStatusRefresh(true);
+          setMessage("退会時のデータの扱いが更新されました。ページを読み込み直して確認してください。");
         } else {
           throw error;
         }
@@ -46,7 +53,7 @@ export default function AccountWithdrawal({ currentUser, authChecked, accountAcc
     } catch {
       const { data } = await supabase.rpc("account_access_state");
       if (typeof data?.deletePosts === "boolean") {
-        setSavedChoice(data.deletePosts);
+        setSavedWithdrawal(data);
         onPending();
         setMessage("退会処理が途中で止まりました。同じ内容で処理を再開できます。");
       } else {
@@ -75,37 +82,25 @@ export default function AccountWithdrawal({ currentUser, authChecked, accountAcc
           <form onSubmit={withdraw} className="space-y-4">
             {pending && <p role="status" className="text-sm text-ink">退会処理を再開できます。処理が終わるまでアカウントの操作は制限されます。</p>}
             <p className="text-sm leading-relaxed text-ink">
-              メールアドレス、連携アカウント情報、ユーザー名や保存・評価の記録が削除されます。通常はマップ・ピン・フォルダが残り、運営担当の管理になります。
+              {withdrawalPolicy.account}
             </p>
             {(confirming || pending) && (
               <section className="space-y-3" aria-labelledby="withdrawal-confirm-title">
                 <h2 id="withdrawal-confirm-title" ref={confirmTitle} tabIndex={-1} className="font-bold text-ink">
                   退会内容の確認
                 </h2>
-                <div className="space-y-1.5">
-                  <fieldset disabled={pending || submitting} aria-describedby="withdrawal-choice-note">
-                    <legend className="text-sm font-medium text-ink">作成したマップ・ピン・フォルダ</legend>
-                    <div className="flex flex-wrap gap-x-6">
-                      <label className="flex min-h-10 items-center gap-2 text-sm text-ink">
-                        <input type="radio" name="withdrawal-posts" value="keep" className="size-4 accent-accent" checked={!choice} onChange={() => setDeletePosts(false)} />
-                        残す
-                      </label>
-                      <label className="flex min-h-10 items-center gap-2 text-sm text-ink">
-                        <input type="radio" name="withdrawal-posts" value="delete" className="size-4 accent-accent" checked={choice} onChange={() => setDeletePosts(true)} />
-                        削除する
-                      </label>
-                    </div>
-                  </fieldset>
-                  <p id="withdrawal-choice-note" className="text-sm leading-relaxed text-sub">
-                    どちらを選んでもアカウント情報は削除され、残る投稿とあなたのアカウントとの紐づけは外れます。
-                  </p>
+                {legacyPending ? (
                   <p className="text-sm leading-relaxed text-sub">
-                    ほかの利用者が場所を探すときの参考になるため、よろしければ共有しているマップやピンを残していただけるとありがたいです。
+                    以前の退会画面で選んだ「{withdrawal.deletePosts ? "削除する" : "残す"}」の内容で、処理を再開します。
                   </p>
-                </div>
-                <p className="text-sm leading-relaxed text-sub">
-                  他の利用者がピンやコメントを追加したマップやピンは残ります。削除したフォルダの中に残るマップやフォルダはホームへ移動します。コメントと不具合報告も本人との紐づけを外して残します。削除するピンに付いたご自身のコメントは一緒に削除されます。
-                </p>
+                ) : (
+                  <ul className="list-disc space-y-2 pl-5 text-sm leading-relaxed text-sub">
+                    <li>{withdrawalPolicy.deletedMaps}</li>
+                    <li>{withdrawalPolicy.retainedMapsAndPins}</li>
+                    <li>{withdrawalPolicy.comments}</li>
+                    <li>{withdrawalPolicy.retainedData}</li>
+                  </ul>
+                )}
               </section>
             )}
             {message && <p role="alert" className="notice-error">{message}</p>}
@@ -114,7 +109,7 @@ export default function AccountWithdrawal({ currentUser, authChecked, accountAcc
                 <button type="button" className="btn" onClick={() => window.location.reload()}>ページを読み込み直す</button>
               ) : confirming || pending ? (
                 <button key="submit-withdrawal" type="submit" className="btn btn-primary" disabled={submitting}>
-                  {submitting ? "退会処理中…" : pending ? "退会処理を再開する" : choice ? "対象の投稿を削除して退会する" : "退会する"}
+                  {submitting ? "退会処理中…" : pending ? "退会処理を再開する" : "退会する"}
                 </button>
               ) : (
                 <button key="review-withdrawal" type="button" className="btn btn-primary" onClick={(event) => {

@@ -1,3 +1,5 @@
+import { withdrawalPolicy } from "./withdrawalPolicy.js";
+
 export const guideSections = [
   {
     id: "display-name-guide",
@@ -109,29 +111,29 @@ export const guideSections = [
         list: true,
         text: [
           "ログインして、右上のメニューから「退会する」を選びます。",
-          "「確認へ進む」を押し、「作成したマップ・ピン・フォルダ」で「残す」または「削除する」を選びます。",
-          "説明を読んで「退会する」または「対象の投稿を削除して退会する」を押します。退会が完了するとログアウトします。",
+          "「確認へ進む」を押し、削除される内容と残る内容を確認します。",
+          "確認画面で「退会する」を押します。退会が完了するとログアウトします。",
         ].join("\n"),
       },
       {
         id: "withdrawalAccountData",
         label: "削除されるアカウント情報",
-        text: "どちらを選んでも、めもっぷに登録したメールアドレス、連携アカウント情報、ユーザー名、保存・評価などの記録が削除されます。",
+        text: withdrawalPolicy.account,
       },
       {
         id: "withdrawalKeepPosts",
-        label: "「残す」を選んだ場合",
-        text: "「残す」を選ぶと、作成したマップ・ピン・フォルダは残ります。残る投稿はアカウントとの紐づけが外れ、マップの公開範囲を保ったまま運営担当が管理します。",
+        label: "残るマップ・ピン・フォルダ",
+        text: `${withdrawalPolicy.retainedMapsAndPins}残るマップ・ピン・フォルダは運営担当が管理します。`,
       },
       {
         id: "withdrawalDeletePosts",
-        label: "「削除する」を選んだ場合",
-        text: "「削除する」を選ぶと、自分が作成したマップ・ピン・フォルダが削除対象になります。他の利用者がピンやコメントを追加したマップや、他の利用者のコメントが付いたピンは残ります。削除されたフォルダの中に残るマップや子フォルダはホームへ移動します。",
+        label: "削除されるマップ",
+        text: withdrawalPolicy.deletedMaps,
       },
       {
         id: "withdrawalCommentsAndReports",
         label: "コメントと不具合報告",
-        text: "コメントと不具合報告は、本人のアカウントとの紐づけを外して残します。削除されるマップやピンに付けた自分のコメントは一緒に削除されます。",
+        text: `${withdrawalPolicy.comments}${withdrawalPolicy.retainedData}`,
       },
       {
         id: "withdrawalContact",
