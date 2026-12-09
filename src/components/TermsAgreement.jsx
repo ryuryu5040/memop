@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { supabase } from "../lib/supabase.js";
 
+const updateDateFormat = new Intl.DateTimeFormat("ja-JP", { dateStyle: "long", timeZone: "Asia/Tokyo" });
+
 export default function TermsAgreement({ agreedVersion, onChange, disabled, version }) {
   const [latest, setLatest] = useState(null);
   const [request, setRequest] = useState(0);
@@ -12,7 +14,9 @@ export default function TermsAgreement({ agreedVersion, onChange, disabled, vers
     const controller = new AbortController();
     async function loadVersion() {
       const { data, error } = await supabase.rpc("get_legal_documents").abortSignal(controller.signal);
-      if (!controller.signal.aborted) setLatest({ version: data?.version, error: Boolean(error || !data) });
+      if (!controller.signal.aborted) {
+        setLatest({ version: data?.version, updatedOn: data?.updatedOn, error: Boolean(error || !data) });
+      }
     }
     loadVersion();
     return () => controller.abort();
@@ -30,6 +34,13 @@ export default function TermsAgreement({ agreedVersion, onChange, disabled, vers
         <Link to="/privacy" target="_blank" rel="noopener" className="text-accent-strong underline">プライバシーポリシー</Link>
         をご確認ください。{currentVersion && `（版 ${currentVersion}）`}
       </p>
+      {latest?.version && (
+        <p className="text-sm text-sub">
+          更新日 {latest.updatedOn
+            ? <time dateTime={latest.updatedOn}>{updateDateFormat.format(new Date(latest.updatedOn))}</time>
+            : "未記録"}
+        </p>
+      )}
       {!currentVersion && latest?.error && (
         <div className="space-y-2">
           <p role="alert" className="text-sm text-danger">現在の規約を確認できませんでした。</p>
