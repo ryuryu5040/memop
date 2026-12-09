@@ -625,6 +625,9 @@ test("空DBの初期化SQLが完走し、公開・共有・管理者の権限を
       await db.exec(await readFile(
         new URL("../supabase/migrations/20261209031818_legal_documents_updated_on.sql", import.meta.url), "utf8",
       ));
+      await db.exec(await readFile(
+        new URL("../supabase/migrations/20261209083208_legal_update_notice.sql", import.meta.url), "utf8",
+      ));
       const { rows: [{ today }] } = await db.query("select to_char(now() at time zone 'Asia/Tokyo', 'YYYY-MM-DD') as today");
       const getLegalDocuments = async () => (await db.query("select public.get_legal_documents() result")).rows[0].result;
       const publishLegalDocument = async (kind, revision, sections) => (await db.query(
@@ -632,24 +635,31 @@ test("空DBの初期化SQLが完走し、公開・共有・管理者の権限を
       )).rows[0].result;
       const terms = [{ title: "利用について", body: "公開した利用規約です。" }];
       const privacy = [{ title: "扱う情報", body: "公開したプライバシーポリシーです。" }];
-      const { rows: [{ id: readerSession }] } = await db.query("insert into auth.sessions (user_id) values ($1) returning id", [visitor]);
+      const reader = "80000000-0000-4000-8000-000000000006";
+      await db.query("insert into auth.users (id, email) values ($1, 'first-acceptance@example.invalid')", [reader]);
+      const { rows: [{ id: readerSession }] } = await db.query("insert into auth.sessions (user_id) values ($1) returning id", [reader]);
 
       await changeRole("anon");
       assert.deepEqual(await getLegalDocuments(), { revision: 0, version: TERMS_VERSION, updatedOn: TERMS_VERSION, documents: {} });
       await assert.rejects(publishLegalDocument("terms", 0, terms), { code: "42501" });
       await assert.rejects(db.query("select * from private.legal_document_revisions"), { code: "42501" });
-      await changeRole("authenticated", visitor, readerSession);
+      await changeRole("authenticated", reader, readerSession);
+      assert.deepEqual(await state(), {
+        accepted: false, termsUpdated: false, termsVersion: TERMS_VERSION, deletePosts: null, withdrawalPolicy: null,
+      });
       await accept(TERMS_VERSION);
       await assert.rejects(publishLegalDocument("terms", 0, terms), { code: "42501" });
 
       await changeRole("authenticated", admin, adminSession);
       assert.equal((await state()).accepted, true);
+      assert.equal((await state()).termsUpdated, false);
       await assert.rejects(publishLegalDocument("terms", 0, [{ title: "見出し", body: " \n　" }]), { code: "22023" });
       assert.deepEqual(await publishLegalDocument("terms", 0, terms), {
         revision: 1, version: `${TERMS_VERSION}.1`, updatedOn: today, documents: { terms },
       });
       assert.equal((await state()).termsVersion, `${TERMS_VERSION}.1`);
       assert.equal((await state()).accepted, false);
+      assert.equal((await state()).termsUpdated, true);
       await assert.rejects(accept(TERMS_VERSION), { code: "22023" });
       await assert.rejects(publishLegalDocument("privacy", 1, privacy), { code: "42501" });
       await accept(`${TERMS_VERSION}.1`);
@@ -658,12 +668,14 @@ test("空DBの初期化SQLが完走し、公開・共有・管理者の権限を
       assert.deepEqual(await publishLegalDocument("privacy", 1, privacy), {
         revision: 2, version: `${TERMS_VERSION}.2`, updatedOn: today, documents: { terms, privacy },
       });
+      assert.equal((await state()).termsUpdated, true);
 
-      await changeRole("authenticated", visitor, readerSession);
+      await changeRole("authenticated", reader, readerSession);
       assert.equal((await state()).accepted, false);
       await assert.rejects(accept(`${TERMS_VERSION}.1`), { code: "22023" });
       await accept(`${TERMS_VERSION}.2`);
       assert.equal((await state()).accepted, true);
+      assert.equal((await state()).termsUpdated, false);
       await changeRole("anon");
       assert.deepEqual(await getLegalDocuments(), {
         revision: 2, version: `${TERMS_VERSION}.2`, updatedOn: today, documents: { terms, privacy },

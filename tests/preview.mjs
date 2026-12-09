@@ -251,8 +251,14 @@ const api=http.createServer(async (req,res)=>{
         if (["get_legal_documents", "account_access_state", "accept_terms", "save_legal_document"].includes(name)) {
           const documents = (await tx.query("select public.get_legal_documents() as value")).rows[0].value;
           if (name === "get_legal_documents") return documents;
-          const accepted = acceptedTerms.get(userId) === documents.version;
-          if (name === "account_access_state") return { accepted, termsVersion: documents.version, deletePosts: null };
+          const acceptedVersion = acceptedTerms.get(userId);
+          const accepted = acceptedVersion === documents.version;
+          if (name === "account_access_state") return {
+            accepted,
+            termsUpdated: Boolean(acceptedVersion && !accepted),
+            termsVersion: documents.version,
+            deletePosts: null,
+          };
           if (name === "accept_terms") {
             if (!userId || data.terms_version !== documents.version) throw Error("invalid terms acceptance");
             acceptedTerms.set(userId, documents.version);

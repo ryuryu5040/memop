@@ -34,6 +34,9 @@ export default function AccountAgreement({ accountAccess, acceptTerms, recheckAc
           </>
         ) : (
           <form onSubmit={handleConfirm} className="space-y-4">
+            {accountAccess.termsUpdated && (
+              <p className="text-sm font-semibold text-ink">利用規約またはプライバシーポリシーが更新されました。</p>
+            )}
             <TermsAgreement agreedVersion={agreedVersion} onChange={setAgreedVersion} disabled={submitting} version={accountAccess.termsVersion} />
             {(failed || accountAccess.agreementError) && <p role="alert" className="notice-error">同意を保存できませんでした。ページを読み込み直してお試しください。</p>}
             <button type="submit" className="btn btn-primary" disabled={!agreed || submitting}>
