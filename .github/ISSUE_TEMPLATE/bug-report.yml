@@ -1,0 +1,45 @@
+name: 不具合報告
+description: めもっぷの動作確認で見つけた不具合を報告する
+title: "[不具合] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        動作確認にご協力いただきありがとうございます！
+        Issue は公開されます。本文や添付画像から、個人情報・パスワード・共有キー付き URL を除いてください。
+  - type: input
+    id: test-id
+    attributes:
+      label: テストID
+      description: チェックリストで確認した場合は、その項目のIDを書いてください。
+      placeholder: TOS-09
+  - type: input
+    id: environment
+    attributes:
+      label: 環境・端末・ブラウザ
+      description: 開発環境か本番環境かと、使った端末・ブラウザを教えてください。
+      placeholder: 開発環境、iPhone、Safari
+    validations:
+      required: true
+  - type: textarea
+    id: steps-to-reproduce
+    attributes:
+      label: 再現手順
+      description: どの画面で何をしたか、起きた順に書いてください。
+      placeholder: |
+        1. 公開マップを開く
+        2. ピンをタップする
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: 期待した結果
+      description: チェックリストの期待結果を貼り付けても大丈夫です。
+  - type: textarea
+    id: actual
+    attributes:
+      label: 実際に起きたこと
+      description: 画面に出たメッセージや、添付できるスクリーンショットがあれば一緒に記載してください。
+    validations:
+      required: true
