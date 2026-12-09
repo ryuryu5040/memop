@@ -171,6 +171,8 @@ await db.exec(`
 await db.query(`insert into public.folders (id, user_id, name, visibility, shared_role) values
     ($1, $2, '共有のランチフォルダ', 'public', 'viewer'), ($3, $2, 'URL限定のランチフォルダ', 'unlisted', 'editor')`, [publicFolder, owner, unlistedFolder]);
 await db.query("insert into public.saved_folders (folder_id, user_id) values ($1, $2)", [publicFolder, viewer]);
+await db.query(`insert into public.maps (user_id, folder_id, title, image_url, visibility)
+  values ($1, $2, 'ランチフォルダの公開マップ', $3, 'public')`, [owner, unlistedFolder, image]);
 await db.query(`
   insert into public.feedback_reports (id, user_id, title, content, author_withdrawn)
   values
@@ -275,6 +277,10 @@ const api=http.createServer(async (req,res)=>{
         if(name==="get_map_share_token")return (await tx.query("select public.get_map_share_token($1) value",[data.target_map_id])).rows[0].value;
         if(name==="get_folder_share_token")return (await tx.query("select public.get_folder_share_token($1) value",[data.target_folder_id])).rows[0].value;
         if(name==="can_edit_folder")return (await tx.query("select public.can_edit_folder($1) value",[data.target_folder_id])).rows[0].value;
+        if(name==="refresh_saved_folder_share") {
+          await tx.query("select public.refresh_saved_folder_share($1,$2)", [data.target_folder_id,data.supplied_token]);
+          return null;
+        }
         if(name==="rename_folder")return (await tx.query("select public.rename_folder($1,$2,$3) value",[data.target_folder_id,data.expected_name,data.new_name])).rows[0].value;
         if(name==="delete_folder")return (await tx.query("select public.delete_folder($1,$2) value",[data.target_folder_id,data.expected_parent_folder_id])).rows[0].value;
         return [];

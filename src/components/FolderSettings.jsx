@@ -63,6 +63,9 @@ export default function FolderSettings({ folder, onSaved, onClose }) {
         <MapVisibilitySelect id="folder-visibility" value={visibility} onChange={setVisibility}
           disabled={busy} options={FOLDER_VISIBILITIES} />
         {visibility !== "private" && <FolderSharedRoleSelect id="folder-shared-role" value={sharedRole} onChange={setRole} disabled={busy} />}
+        {folder.visibility !== "unlisted" && visibility === "unlisted" && (
+          <p className="mt-2 text-sm text-sub">URL限定公開にすると、新しい共有URLが発行されます。以前に保存した人にも新しいURLを共有してください。</p>
+        )}
         {folder.visibility === "unlisted" && visibility === "private" && (
           <p className="mt-2 text-sm text-sub">非公開にすると、これまでの共有URLは使えなくなります。</p>
         )}

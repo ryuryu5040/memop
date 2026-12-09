@@ -12,11 +12,27 @@ create index folders_public_listing_idx on public.folders (name, id) where visib
 
 create table private.folder_share_tokens (
   folder_id uuid primary key references public.folders(id) on delete cascade,
-  token uuid not null default gen_random_uuid()
+  token uuid not null default gen_random_uuid(),
+  generation bigint not null default 0
 );
 alter table private.folder_share_tokens enable row level security;
 revoke all on private.folder_share_tokens from public, anon, authenticated;
 insert into private.folder_share_tokens (folder_id, token) select id, id from public.folders;
+alter table public.saved_folders add column share_generation bigint not null default 0;
+
+create function private.set_saved_folder_share_generation()
+returns trigger language plpgsql security definer set search_path = ''
+as $$
+begin
+  new.share_generation := coalesce((
+    select generation from private.folder_share_tokens where folder_id = new.folder_id
+  ), 0);
+  return new;
+end;
+$$;
+
+create trigger set_saved_folder_share_generation before insert on public.saved_folders
+for each row execute function private.set_saved_folder_share_generation();
 
 create function private.has_folder_share(target_folder_id uuid)
 returns boolean language sql stable security definer set search_path = ''
@@ -24,14 +40,33 @@ as $$
   with request as (select coalesce(nullif(current_setting('request.headers', true), ''), '{}')::jsonb as headers)
   select exists (
     select 1 from private.folder_share_tokens as share cross join request
-    where share.folder_id = target_folder_id
-      and request.headers ->> 'x-folder-share-id' = share.folder_id::text
-      and request.headers ->> 'x-folder-share-token' = share.token::text
-  ) or exists (
-    select 1 from public.saved_folders as saved
-    where saved.folder_id = target_folder_id and saved.user_id = (select auth.uid())
+    where share.folder_id = target_folder_id and (
+      (request.headers ->> 'x-folder-share-id' = share.folder_id::text
+       and request.headers ->> 'x-folder-share-token' = share.token::text)
+      or exists (
+        select 1 from public.saved_folders as saved
+        where saved.folder_id = share.folder_id and saved.user_id = (select auth.uid())
+          and saved.share_generation = share.generation
+      )
+    )
   );
 $$;
+
+-- 新しい共有URLを開き直した本人だけ、以前の保存からまた開けるようにする。
+create function private.refresh_saved_folder_share(target_folder_id uuid, supplied_token uuid)
+returns void language sql security definer set search_path = ''
+as $$
+  update public.saved_folders as saved set share_generation = share.generation
+  from private.folder_share_tokens as share
+  join public.folders as folder on folder.id = share.folder_id
+  where folder.id = target_folder_id and folder.visibility = 'unlisted' and share.token = supplied_token
+    and saved.folder_id = share.folder_id and saved.user_id = (select auth.uid())
+    and not (select private.is_current_account_suspended()) and saved.share_generation <> share.generation;
+$$;
+
+create function public.refresh_saved_folder_share(target_folder_id uuid, supplied_token uuid)
+returns void language sql security invoker set search_path = ''
+as $$ select private.refresh_saved_folder_share(target_folder_id, supplied_token); $$;
 
 create function private.can_edit_folder(target_folder_id uuid)
 returns boolean language sql stable security definer set search_path = ''
@@ -55,8 +90,9 @@ as $$
 begin
   if tg_op = 'INSERT' then
     insert into private.folder_share_tokens (folder_id) values (new.id);
-  elsif old.visibility = 'unlisted' and new.visibility <> 'unlisted' then
-    update private.folder_share_tokens set token = gen_random_uuid() where folder_id = new.id;
+  elsif old.visibility <> new.visibility and 'unlisted' in (old.visibility, new.visibility) then
+    update private.folder_share_tokens set token = gen_random_uuid(), generation = generation + 1
+    where folder_id = new.id;
   end if;
   return new;
 end;
@@ -81,6 +117,9 @@ alter policy protected_withdrawn_folder_flag_update on public.folders
 revoke update, delete on public.folders from authenticated;
 grant update (name, visibility, shared_role) on public.folders to authenticated;
 drop policy folders_delete on public.folders;
+-- 保存した共有リンクの版はDBで記録する。
+revoke insert on public.saved_folders from authenticated;
+grant insert (user_id, folder_id) on public.saved_folders to authenticated;
 
 -- マップの権限は従来どおり。追加・移動時にフォルダ側の編集権限も確認する。
 create function private.check_map_folder_destination()
@@ -160,6 +199,8 @@ returns boolean language sql stable security invoker set search_path = ''
 as $$ select private.can_edit_folder(target_folder_id); $$;
 
 revoke all on function private.can_edit_folder(uuid), private.has_folder_share(uuid),
+  private.set_saved_folder_share_generation(),
+  private.refresh_saved_folder_share(uuid, uuid), public.refresh_saved_folder_share(uuid, uuid),
   private.sync_folder_sharing(), private.check_map_folder_destination(), private.delete_folder(uuid, uuid),
   public.delete_folder(uuid, uuid), private.rename_folder(uuid, text, text),
   private.get_folder_share_token(uuid), public.get_folder_share_token(uuid), public.can_edit_folder(uuid)
@@ -167,6 +208,7 @@ revoke all on function private.can_edit_folder(uuid), private.has_folder_share(u
 grant execute on function private.has_folder_share(uuid),
   private.get_folder_share_token(uuid), public.get_folder_share_token(uuid) to anon, authenticated;
 grant execute on function private.can_edit_folder(uuid), private.delete_folder(uuid, uuid),
+  private.refresh_saved_folder_share(uuid, uuid), public.refresh_saved_folder_share(uuid, uuid),
   public.delete_folder(uuid, uuid), private.rename_folder(uuid, text, text), public.can_edit_folder(uuid) to authenticated;
 
 notify pgrst, 'reload schema';

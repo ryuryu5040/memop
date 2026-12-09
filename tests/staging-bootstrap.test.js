@@ -688,6 +688,8 @@ test("空DBの初期化SQLが完走し、公開・共有・管理者の権限を
         values ($1, $2, '共有フォルダ用のマップ', 'test.png', $3) returning id`, [userId, folderId, visibility]);
       const canReadFolder = async (folderId) => (await db.query("select id from public.folders where id = $1", [folderId])).rows.length === 1;
       const changeSharedRole = (folderId, role) => db.query("update public.folders set shared_role = $2 where id = $1 returning id", [folderId, role]);
+      const saveFolder = (userId, folderId) => db.query("insert into public.saved_folders (user_id, folder_id) values ($1, $2)", [userId, folderId]);
+      const refreshFolderShare = (folderId, token) => db.query("select public.refresh_saved_folder_share($1, $2)", [folderId, token]);
       const canEdit = async (folderId) => (await db.query("select public.can_edit_folder($1) allowed", [folderId])).rows[0].allowed;
       const sessions = new Map();
       const asUser = async (userId = "", share = {}) => {
@@ -704,7 +706,7 @@ test("空DBの初期化SQLが完走し、公開・共有・管理者の権限を
       const { rows: [{ id: legacyId }] } = await db.query(
         "insert into public.folders (user_id, name) values ($1, '既存共有フォルダ') returning id", [owner],
       );
-      await db.query("insert into public.saved_folders (user_id, folder_id) values ($1, $2)", [visitor, legacyId]);
+      await saveFolder(visitor, legacyId);
       await db.query("insert into auth.users (id, email) values ($1, 'editor@example.invalid')", [editor]);
       await db.exec(await readFile(new URL("../supabase/migrations/20261209035545_folder_access.sql", import.meta.url), "utf8"));
       for (const userId of [owner, visitor, editor, admin]) {
@@ -764,6 +766,10 @@ test("空DBの初期化SQLが完走し、公開・共有・管理者の権限を
       await asUser(visitor, shareHeaders(unlistedFolder.id, publicFolder.id));
       assert.equal(await canEdit(unlistedFolder.id), false);
       await assert.rejects(addMap(visitor, unlistedFolder.id, "public"), /folder_edit_required/);
+      await asUser(visitor, shareHeaders(unlistedFolder.id, token));
+      await saveFolder(visitor, unlistedFolder.id);
+      await asUser(visitor);
+      assert.equal(await canEdit(unlistedFolder.id), true);
 
       await asUser(editor);
       assert.equal(await canEdit(unlistedFolder.id), false);
@@ -789,6 +795,21 @@ test("空DBの初期化SQLが完走し、公開・共有・管理者の権限を
       await changeSharedRole(publicFolder.id, "viewer");
       await asUser(visitor);
       assert.equal(await canEdit(publicFolder.id), false);
+      await assert.rejects(db.query("insert into public.saved_folders (user_id, folder_id, share_generation) values ($1, $2, 1)",
+        [visitor, publicFolder.id]), { code: "42501" });
+      await saveFolder(visitor, publicFolder.id);
+      await asUser(owner);
+      await db.query("update public.folders set visibility = 'unlisted', shared_role = 'editor' where id = $1", [publicFolder.id]);
+      const newPublicFolderToken = await tokenFor(publicFolder.id);
+      await asUser(visitor);
+      assert.equal(await canReadFolder(publicFolder.id), false);
+      assert.equal(await canEdit(publicFolder.id), false);
+      assert.equal(await tokenFor(publicFolder.id), null);
+      await refreshFolderShare(publicFolder.id, token);
+      assert.equal(await canReadFolder(publicFolder.id), false);
+      await refreshFolderShare(publicFolder.id, newPublicFolderToken);
+      assert.equal(await canReadFolder(publicFolder.id), true);
+      assert.equal(await canEdit(publicFolder.id), true);
 
       await asUser(admin);
       assert.equal(await canReadFolder(privateFolder.id), true);
@@ -801,6 +822,8 @@ test("空DBの初期化SQLが完走し、公開・共有・管理者の権限を
       await asUser(owner);
       await db.query("update public.folders set visibility = 'unlisted', shared_role = 'editor' where id = $1", [unlistedFolder.id]);
       assert.notEqual(await tokenFor(unlistedFolder.id), token);
+      await asUser(visitor, shareHeaders(unlistedFolder.id, token));
+      assert.equal(await canReadFolder(unlistedFolder.id), false);
       await asUser(editor, shareHeaders(unlistedFolder.id, token));
       assert.equal(await canReadFolder(unlistedFolder.id), false);
       await asUser(admin);

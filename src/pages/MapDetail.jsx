@@ -7,6 +7,7 @@ import { Link, useLocation, useNavigate, useParams, useSearchParams } from "reac
 import { supabase } from "../lib/supabase";
 import { canManageContent } from "../lib/mapAccess";
 import { getCurrentMapShare } from "../lib/mapShareAccess";
+import { folderHref } from "../lib/folderShareAccess.js";
 import { getMapShareUrl } from "../lib/mapShareLinks";
 import Loading from "../components/Loading";
 import ErrorMessage from "../components/ErrorMessage";
@@ -106,6 +107,7 @@ export default function MapDetail({ currentUser, isAdmin, profile }) {
   const { id } = useParams();
   const navigate = useNavigate();
   const location = useLocation();
+  const folderShare = location.state?.folderShare;
   const [searchParams, setSearchParams] = useSearchParams();
   const requestedPinId = searchParams.get("pin");
   const requestedCommentId = searchParams.get("comment");
@@ -953,7 +955,7 @@ export default function MapDetail({ currentUser, isAdmin, profile }) {
     // window.open は非同期処理（Supabase問い合わせ）の後に呼ぶと，
     // ユーザー操作起因のポップアップと認識されずブラウザにブロックされる
     // ことがある（特にSafari）．同じタブ内でのSPA遷移にしておけばその心配がない．
-    navigate(`/maps/${linkMapId}`);
+    navigate(`/maps/${linkMapId}`, { state: folderShare ? { folderShare } : null });
   }
 
   function closePanel() {
@@ -970,7 +972,7 @@ export default function MapDetail({ currentUser, isAdmin, profile }) {
     // 対象コメントへの指定だけを外し、ピンは開いたままにする。
     const nextParams = new URLSearchParams(searchParams);
     nextParams.delete("comment");
-    setSearchParams(nextParams, { replace: true });
+    setSearchParams(nextParams, { replace: true, state: location.state });
   }
 
   // コピー処理を追加
@@ -1504,11 +1506,12 @@ export default function MapDetail({ currentUser, isAdmin, profile }) {
     );
   }
 
-  const backHref = map.folder_id
-    ? `/folders/${map.folder_id}`
-    : "/";
+  const canReturnToFolder = map.folder_id && (
+    folderShare?.folderId === map.folder_id || breadcrumb.some((folder) => folder.id === map.folder_id)
+  );
+  const backHref = canReturnToFolder ? folderHref(map.folder_id, folderShare) : "/";
 
-  const backLabel = map.folder_id
+  const backLabel = canReturnToFolder
     ? "フォルダに戻る"
     : currentUser ? "マイマップに戻る" : "ホームに戻る";
 
@@ -2271,6 +2274,7 @@ export default function MapDetail({ currentUser, isAdmin, profile }) {
                   <li key={sibling.id}>
                     <Link
                       to={`/maps/${sibling.id}`}
+                      state={folderShare ? { folderShare } : undefined}
                       aria-current={isActive ? "page" : undefined}
                       className={`flex min-h-11 items-center justify-between gap-2 rounded-lg px-2 text-sm sm:min-h-9 ${isActive
                         ? "bg-ink/5 font-bold text-ink"

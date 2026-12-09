@@ -6,6 +6,7 @@ import { supabase } from "../lib/supabase";
 import { canManageContent } from "../lib/mapAccess";
 import { getMapShareUrl } from "../lib/mapShareLinks";
 import { canEditFolder, FOLDER_VISIBILITIES, getFolderMapCreationPath, getFolderShareUrl } from "../lib/folderAccess.js";
+import { currentFolderShare } from "../lib/folderShareAccess.js";
 import { useMapImage } from "../lib/mapImages";
 import { getMapInitialView, isTileMap, thumbnailTiles, TILE_ATTRIBUTION_URL } from "../lib/tileMaps.js";
 import Loading from "../components/Loading";
@@ -392,6 +393,15 @@ export default function MapList({ currentUser, authChecked, isAdmin, publicOnly 
         if (folderId && !currentFolder) {
           setFolderNotFound(true);
           return;
+        }
+
+        const openedShare = currentFolderShare();
+        if (currentUser && currentFolder?.visibility === "unlisted" && openedShare?.folderId === currentFolder.id) {
+          const { error } = await supabase.rpc("refresh_saved_folder_share", {
+            target_folder_id: openedShare.folderId, supplied_token: openedShare.token,
+          });
+          if (cancelled) return;
+          if (error) console.error("保存済みフォルダの共有権限を更新できませんでした。", error.code);
         }
 
         let foldersForMove = [];
@@ -1014,6 +1024,11 @@ export default function MapList({ currentUser, authChecked, isAdmin, publicOnly 
     ["folders", "フォルダ"],
   ];
 
+  const folderShare = currentFolderShare();
+  const mapLinkState = folder?.visibility === "unlisted" && folderShare?.folderId === folder.id
+    ? { folderShare }
+    : undefined;
+
   return (
 
     // data-scroll-root：サムネイルの遅延読み込み（lib/mapImages.js）が，
@@ -1404,6 +1419,7 @@ export default function MapList({ currentUser, authChecked, isAdmin, publicOnly 
                   ) : (
                     <Link
                       to={`/maps/${map.id}`}
+                      state={mapLinkState}
                       tabIndex={-1}
                       aria-hidden="true"
                       // 画像がフェードしている間も、サムネイルの角丸からはみ出さないようにする。
@@ -1421,7 +1437,8 @@ export default function MapList({ currentUser, authChecked, isAdmin, publicOnly 
 
                   <div className="flex min-w-0 flex-1 flex-col pb-0.5 pl-3 pr-0.5 pt-2.5 sm:pb-0.5 sm:pl-3 sm:pr-0.5 sm:pt-3">
                     <div className="flex min-w-0 items-center gap-1.5 pr-2">
-                      <Link to={`/maps/${map.id}`} className="min-w-0 flex-1 after:absolute after:inset-0 after:rounded-xl">
+                      <Link to={`/maps/${map.id}`} state={mapLinkState}
+                        className="min-w-0 flex-1 after:absolute after:inset-0 after:rounded-xl">
                         <h3 className="line-clamp-2 wrap-anywhere text-base font-bold leading-5 text-ink group-hover:underline">
                           {map.title}
                         </h3>

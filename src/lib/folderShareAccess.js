@@ -9,6 +9,13 @@ export function currentFolderShare(location = window.location.href) {
   return { folderId: folderId.toLowerCase(), token: token.toLowerCase() };
 }
 
+export function folderHref(folderId, share) {
+  const path = `/folders/${folderId}`;
+  return share?.folderId === folderId && isUuid(share.token)
+    ? `${path}?${new URLSearchParams({ share: share.token })}`
+    : path;
+}
+
 export function addFolderShareHeaders(input, init, supabaseUrl) {
   const requestUrl = new URL(input instanceof Request ? input.url : input);
   if (requestUrl.origin !== new URL(supabaseUrl).origin || !requestUrl.pathname.startsWith("/rest/v1/")) return init;
