@@ -12,6 +12,7 @@ const guideSectionClass = "rounded-2xl border border-line bg-surface p-5 sm:p-6"
 const paragraphClass = "mt-3 whitespace-pre-line break-words leading-7 text-sub";
 const listClass = "mt-3 list-disc space-y-2 pl-6 leading-7 text-sub";
 const feedbackLabel = "要望・不具合報告";
+const descriptionKey = (id) => `${id}:description`;
 
 function loadGuide() {
   return supabase.from("how_to_use_guide").select(guideColumns).eq("id", true);
@@ -67,19 +68,50 @@ function GuideSectionContent({ fields, values }) {
   });
 }
 
-function GuideField({ label, value, onChange, multiline = false, list = false, disabled }) {
+function combineGuideDescription(fields, values) {
+  if (fields[0].id === "shareIntro") {
+    const [intro, ...details] = fields;
+    const instructions = details.pop();
+    const options = details.map(({ id, label }) => `- ${label}：${values[id]}`).join("\n");
+    return [values[intro.id], options, values[instructions.id]].join("\n\n");
+  }
+
+  return fields.map(({ id, list }) => {
+    const text = values[id];
+    if (list) return text.split("\n").filter((line) => line.trim()).map((line) => `- ${line}`).join("\n");
+    if (id === "feedback" && !text.includes(feedbackLabel)) return `${text} ${feedbackLabel}`;
+    return text;
+  }).join("\n\n");
+}
+
+function GuideDescription({ text }) {
+  return text.split(/\n[ \t]*\n/).map((paragraph, index) => {
+    const lines = paragraph.split("\n");
+    if (lines.every((line) => line.startsWith("- "))) {
+      return (
+        <ul key={index} className={listClass}>
+          {lines.map((line, lineIndex) => <li key={lineIndex} className="break-words">{line.slice(2)}</li>)}
+        </ul>
+      );
+    }
+    if (paragraph.includes(feedbackLabel)) return <GuideFeedback key={index} text={paragraph} />;
+    return <p key={index} className={paragraphClass}>{paragraph}</p>;
+  });
+}
+
+function GuideField({ label, value, onChange, multiline = false, disabled }) {
   const props = {
     value,
     onChange: (event) => onChange(event.target.value),
     className: "field mt-1",
-    maxLength: multiline ? 2000 : 100,
+    maxLength: multiline ? 16000 : 100,
     required: true,
     disabled,
   };
   return (
     <label className="block text-sm font-medium text-ink">
       {label}
-      {multiline ? <textarea {...props} rows={list ? 6 : 3} /> : <input {...props} type="text" />}
+      {multiline ? <textarea {...props} rows={5} /> : <input {...props} type="text" />}
     </label>
   );
 }
@@ -133,7 +165,11 @@ export default function HowToUse({ currentUser, isAdmin }) {
     }
     setGuide(data);
     setSaveError("");
-    setEditor({ ...data, values: { ...defaultGuideText, ...data.content } });
+    const values = { ...defaultGuideText, ...data.content };
+    for (const { id, fields } of guideSections) {
+      values[descriptionKey(id)] ??= combineGuideDescription(fields, values);
+    }
+    setEditor({ ...data, values });
   }
 
   function updateField(id, value) {
@@ -166,7 +202,7 @@ export default function HowToUse({ currentUser, isAdmin }) {
   async function saveGuide(event) {
     event.preventDefault();
     if (!editing || saving) return;
-    const fieldIds = ["title", ...visibleSections.flatMap(({ id, fields }) => [id, ...fields.map((field) => field.id)])];
+    const fieldIds = ["title", ...visibleSections.flatMap(({ id }) => [id, descriptionKey(id)])];
     const fields = fieldIds.map((id) => [id, editor.values[id].trim()]);
     const custom = customSections.map(({ id, title, body }) => ({ id, title: title.trim(), body: body.trim() }));
     if (fields.some(([, text]) => !text) || custom.some(({ title, body }) => !title || !body)) {
@@ -176,10 +212,15 @@ export default function HowToUse({ currentUser, isAdmin }) {
 
     setSaving(true);
     setSaveError("");
-    // 既定文のままの項目は保存せず、非表示の項目の上書きは保持する。
+    // 旧形式で保存済みの説明を基準にし、変更した説明だけを上書きする。
+    const previousValues = { ...defaultGuideText, ...editor.content };
+    const defaults = { ...defaultGuideText };
+    for (const { id, fields } of visibleSections) {
+      defaults[descriptionKey(id)] = combineGuideDescription(fields, previousValues).trim();
+    }
     const content = { ...editor.content };
     for (const [id, text] of fields) {
-      if (text === defaultGuideText[id]) {
+      if (text === defaults[id]) {
         delete content[id];
       } else {
         content[id] = text;
@@ -245,18 +286,16 @@ export default function HowToUse({ currentUser, isAdmin }) {
         <div className="space-y-6">
           {editing ? (
             <>
-              {visibleSections.map(({ id, fields }, index) => (
+              {visibleSections.map(({ id }, index) => (
                 <EditableSection key={id} index={index} saving={saving} canRemove={canRemoveSection} onRemove={() => hideSection(id)}>
                   <GuideField label="見出し" value={values[id]} onChange={(value) => updateField(id, value)} />
-                  {fields.map((field) => (
-                    <GuideField key={field.id} label={field.label} value={values[field.id]} list={field.list} onChange={(value) => updateField(field.id, value)} multiline />
-                  ))}
+                  <GuideField label="説明" value={values[descriptionKey(id)]} onChange={(value) => updateField(descriptionKey(id), value)} multiline />
                 </EditableSection>
               ))}
               {customSections.map(({ id, title, body }, index) => (
                 <EditableSection key={id} index={visibleSections.length + index} saving={saving} canRemove={canRemoveSection} onRemove={() => removeCustomSection(id)}>
                   <GuideField label="見出し" value={title} onChange={(value) => updateCustomSection(id, "title", value)} />
-                  <GuideField label="本文" value={body} onChange={(value) => updateCustomSection(id, "body", value)} multiline />
+                  <GuideField label="説明" value={body} onChange={(value) => updateCustomSection(id, "body", value)} multiline />
                 </EditableSection>
               ))}
               <button type="button" className="btn" disabled={saving || customSections.length >= 30} onClick={addSection}>項目を追加</button>
@@ -269,7 +308,9 @@ export default function HowToUse({ currentUser, isAdmin }) {
                     {icon && <span aria-hidden="true" className="mr-2">{icon}</span>}
                     {values[id]}
                   </h2>
-                  <GuideSectionContent fields={fields} values={values} />
+                  {values[descriptionKey(id)] == null
+                    ? <GuideSectionContent fields={fields} values={values} />
+                    : <GuideDescription text={values[descriptionKey(id)]} />}
                   {link && (
                     <Link to={link.to} state={link.to === "/settings/profile" ? { fromGuide: true, returnTo } : undefined} className={link.className}>
                       {link.label}
