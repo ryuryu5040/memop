@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
+import EditableSection from "../components/EditableSection.jsx";
 import Icon from "../components/Icon.jsx";
 import Loading from "../components/Loading.jsx";
 import { defaultLegalDocuments } from "../lib/legalDocuments.js";
@@ -121,8 +122,8 @@ export default function LegalPage({ privacy = false, isAdmin = false, onPublish 
               <form onSubmit={publish} className="space-y-4">
                 <p className="text-sm text-sub">保存すると新しい版として公開され、利用者は最新版への同意が必要になります。</p>
                 {draft.map((section, index) => (
-                  <fieldset key={section.key} className="space-y-3 rounded-xl border border-line bg-surface p-4" disabled={saving}>
-                    <legend className="px-2 text-sm font-bold">項目 {index + 1}</legend>
+                  <EditableSection key={section.key} index={index} saving={saving} canRemove={draft.length > 1}
+                    onRemove={() => setDraft((current) => current.filter(({ key }) => key !== section.key))}>
                     <label className="block text-sm font-medium">
                       見出し
                       <input className="field mt-1" value={section.title} maxLength={100} required onChange={(event) => updateSection(section.key, "title", event.target.value)} />
@@ -131,8 +132,7 @@ export default function LegalPage({ privacy = false, isAdmin = false, onPublish 
                       本文
                       <textarea className="field mt-1 resize-y" rows={5} value={section.body} maxLength={8000} required onChange={(event) => updateSection(section.key, "body", event.target.value)} />
                     </label>
-                    <button type="button" className="btn btn-sm btn-danger" disabled={draft.length === 1} onClick={() => setDraft((current) => current.filter(({ key }) => key !== section.key))}>項目を削除</button>
-                  </fieldset>
+                  </EditableSection>
                 ))}
                 <button type="button" className="btn" disabled={saving || draft.length >= 30} onClick={appendSection}>項目を追加</button>
                 {saveError && <p role="alert" className="notice-error">{saveError}</p>}

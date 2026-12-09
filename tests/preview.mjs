@@ -140,6 +140,8 @@ await db.exec(await load("../supabase/migrations/20261208055201_feedback_report_
 await db.exec(await load("../supabase/migrations/20261208071610_feedback_report_restore.sql"));
 await db.exec(await load("../supabase/migrations/20261209030843_editable_legal_documents.sql"));
 await db.exec(await load("../supabase/migrations/20261209031818_legal_documents_updated_on.sql"));
+await db.exec(await load("../supabase/migrations/20261202075429_editable_how_to_use.sql"));
+await db.exec(await load("../supabase/migrations/20261209032431_how_to_use_section_editor.sql"));
 await db.query(`
   insert into public.feedback_reports (id, user_id, title, content, author_withdrawn)
   values
@@ -176,7 +178,7 @@ function getUserId(req) {
   catch { return null; }
 }
 function user(id) { return {id,aud:"authenticated",email:demoEmails[id],app_metadata:{provider:"email"},user_metadata:{},created_at:new Date().toISOString()}; }
-const tables=new Set(["maps","pins","pin_comments","saved_maps","folders","saved_folders","pin_ratings","pin_marks","user_display_names","user_creation_restrictions","feedback_reports"]);
+const tables=new Set(["maps","pins","pin_comments","saved_maps","folders","saved_folders","pin_ratings","pin_marks","user_display_names","user_creation_restrictions","feedback_reports","how_to_use_guide"]);
 const ident=(value)=>{if(!/^[a-z_]+$/.test(value))throw Error("invalid column");return '"'+value+'"';};
 
 const api=http.createServer(async (req,res)=>{

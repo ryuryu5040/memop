@@ -315,6 +315,33 @@ test("空DBの初期化SQLが完走し、公開・共有・管理者の権限を
       await db.exec("reset role; set role anon");
       assert.deepEqual((await readGuide()).rows, [{ content: { title: "更新した使い方" }, revision: 1 }]);
       await db.exec("reset role");
+
+      await db.exec(await readFile(new URL("../supabase/migrations/20261209032431_how_to_use_section_editor.sql", import.meta.url), "utf8"));
+      const readSections = () => db.query("select content, revision, hidden_sections, custom_sections from public.how_to_use_guide where id");
+      const saveSections = (sections, revision) => db.query(
+        `update public.how_to_use_guide
+         set custom_sections = $1::jsonb, hidden_sections = array['create-map-guide'], revision = $2 + 1
+         where id and revision = $2 returning revision`,
+        [JSON.stringify(sections), revision],
+      );
+      const customSections = [{ id: 1, title: "追加した項目", body: "利用者向けの案内です。" }];
+      await db.exec("set role anon");
+      assert.deepEqual((await readSections()).rows, [
+        { content: { title: "更新した使い方" }, revision: 1, hidden_sections: [], custom_sections: [] },
+      ]);
+      await assert.rejects(saveSections(customSections, 1), { code: "42501" });
+      await db.exec("reset role; set role authenticated");
+      await db.query("select set_config('request.jwt.claim.sub', $1, false)", [visitor]);
+      assert.deepEqual((await saveSections(customSections, 1)).rows, []);
+      await db.query("select set_config('request.jwt.claim.sub', $1, false)", [admin]);
+      await assert.rejects(saveSections([{ id: 1, title: "本文のない項目" }], 1), { code: "23514" });
+      assert.deepEqual((await saveSections(customSections, 1)).rows, [{ revision: 2 }]);
+      assert.deepEqual((await saveSections([], 1)).rows, []);
+      await db.exec("reset role; set role anon");
+      assert.deepEqual((await readSections()).rows, [
+        { content: { title: "更新した使い方" }, revision: 2, hidden_sections: ["create-map-guide"], custom_sections: customSections },
+      ]);
+      await db.exec("reset role");
     });
 
     await t.test("規約の同意がログイン機能に必要で、退会は本人の有効なセッションから行える", async () => {
