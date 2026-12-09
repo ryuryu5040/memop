@@ -1,4 +1,7 @@
+import { useEffect } from "react";
 import {
+  Navigate,
+  Outlet,
   Routes,
   Route,
   Link,
@@ -6,6 +9,7 @@ import {
   useNavigate,
 } from "react-router-dom";
 import { supabase } from "./lib/supabase.js";
+import { loginGuidePreference, takeLoginGuideDestination } from "./lib/loginGuide.js";
 import MapList from "./pages/MapList.jsx";
 import MapUpload from "./pages/MapUpload.jsx";
 import MapDetail from "./pages/MapDetail.jsx";
@@ -13,10 +17,14 @@ import AdminMaps from "./pages/AdminMaps.jsx";
 import AdminFolders from "./pages/AdminFolders.jsx";
 import AdminUsers from "./pages/AdminUsers.jsx";
 import AdminComments from "./pages/AdminComments.jsx";
-import AdminFeedbackReports from "./pages/AdminFeedbackReports.jsx";
+import FeedbackReports from "./pages/FeedbackReports.jsx";
 import FeedbackReport from "./pages/FeedbackReport.jsx";
 import ProfileSettings from "./pages/ProfileSettings.jsx";
+import AccountAgreement from "./pages/AccountAgreement.jsx";
+import AccountWithdrawal from "./pages/AccountWithdrawal.jsx";
+import LegalPage from "./pages/LegalPage.jsx";
 import Loading from "./components/Loading.jsx";
+import { useAccountAccess } from "./lib/accountAccess.js";
 import { useMapAccess } from "./lib/mapAccess.js";
 import { useOwnDisplayName } from "./lib/userDisplayNames.js";
 import AuthButton from "./components/AuthButton.jsx";
@@ -50,13 +58,28 @@ export default function App() {
   const mapShareToken = searchParams.get("share");
   const linkedUserId = searchParams.get("user")?.toLowerCase() ?? null;
   const { currentUser, authChecked, roleChecked, isAdmin, refreshRole } = useMapAccess();
-  const displayNameSettings = useOwnDisplayName(currentUser?.id);
+  const { accountAccess, acceptTerms, recheckAccess } = useAccountAccess(currentUser?.id, refreshRole);
+  const withdrawalPending = typeof accountAccess?.deletePosts === "boolean";
+  const accountCanUseApp = accountAccess?.accepted && !withdrawalPending;
+  const canOpenWithoutAgreement = ["/terms", "/privacy", "/settings/withdraw"].includes(location.pathname.replace(/\/$/, ""));
+  const displayNameSettings = useOwnDisplayName(accountCanUseApp ? currentUser?.id : null);
+  useEffect(() => {
+    if (!currentUser || !accountCanUseApp || canOpenWithoutAgreement) return;
+    const returnTo = takeLoginGuideDestination();
+    if (returnTo && currentUser.user_metadata?.[loginGuidePreference] !== true) {
+      navigate("/how-to-use", { replace: true, state: { returnTo } });
+    }
+  }, [currentUser, accountCanUseApp, canOpenWithoutAgreement, navigate]);
   // スマホでキーボードが出ている間，下に固定した入力欄やボタンが隠れないよう高さを合わせる
   useKeyboardViewport();
   // マップ詳細（/maps/:id）かどうか．スマホでは地図を広く見せたいので，このヘッダーを出さない．
   // 戻る・ログインは，詳細ページ側の見出しの行に置いてある（MapDetail.jsx）．
   const isMapDetail = /^\/maps\/(?!new\/?$)[^/]+\/?$/.test(location.pathname);
   const accessKey = JSON.stringify([currentUser?.id, isAdmin]);
+  function refreshAfterLegalPublication() {
+    recheckAccess();
+    refreshRole();
+  }
   const mapList = (
     <MapList
       key={accessKey}
@@ -107,7 +130,7 @@ export default function App() {
         <Link to="/" className="mr-auto shrink-0 whitespace-nowrap py-1 text-xl font-black tracking-tight text-rose-400 sm:text-2xl">
           めもっぷ
         </Link>
-        {currentUser && (
+        {currentUser && accountCanUseApp && (
           <button
             type="button"
             onClick={handleNewMap}
@@ -121,17 +144,24 @@ export default function App() {
         )}
         <HeaderMenu
           key={JSON.stringify([location.key, currentUser?.id])}
-          currentUser={currentUser}
+          currentUser={accountCanUseApp ? currentUser : null}
           profile={displayNameSettings.profile}
-          isAdmin={isAdmin}
+          isAdmin={Boolean(accountCanUseApp && isAdmin)}
           showLogin={authChecked && !currentUser && location.pathname !== "/"}
         />
       </header>
 
       <main className="min-h-0 min-w-0 flex-1 overflow-x-hidden">
-        <Routes>
+        {currentUser && !canOpenWithoutAgreement && !accountCanUseApp ? (
+          !accountAccess ? <Loading />
+            : withdrawalPending ? <Navigate to="/settings/withdraw" replace />
+              : <AccountAgreement key={currentUser.id} accountAccess={accountAccess} acceptTerms={acceptTerms} recheckAccess={recheckAccess} />
+        ) : <Routes>
+          <Route path="/terms" element={<LegalPage key={`terms-${currentUser?.id}`} isAdmin={isAdmin && accountCanUseApp} onPublish={refreshAfterLegalPublication} />} />
+          <Route path="/privacy" element={<LegalPage key={`privacy-${currentUser?.id}`} privacy isAdmin={isAdmin && accountCanUseApp} onPublish={refreshAfterLegalPublication} />} />
+          <Route path="/settings/withdraw" element={<AccountWithdrawal key={currentUser?.id} currentUser={currentUser} authChecked={authChecked} accountAccess={accountAccess} onPending={recheckAccess} />} />
           <Route path="/" element={mapList} />
-          <Route path="/how-to-use" element={<HowToUse />} />
+          <Route path="/how-to-use" element={<HowToUse key={currentUser?.id} currentUser={currentUser} isAdmin={isAdmin} />} />
           <Route path="/feedback" element={<FeedbackReport key={currentUser?.id} currentUser={currentUser} authChecked={authChecked} />} />
           <Route path="/rankings" element={<Rankings key={`rankings-${accessKey}`} currentUser={currentUser} authChecked={authChecked} />} />
           <Route path="/public-maps" element={<MapList key={`public-${accessKey}`} currentUser={currentUser} authChecked={authChecked} isAdmin={isAdmin} publicOnly />} />
@@ -159,42 +189,48 @@ export default function App() {
               />
             ) : <Loading />}
           />
-          <Route
-            path="/admin/maps"
-            element={<AdminMaps key={accessKey} isAdmin={isAdmin} roleChecked={roleChecked} />}
-          />
-          <Route
-            path="/admin/folders"
-            element={<AdminFolders key={accessKey} isAdmin={isAdmin} roleChecked={roleChecked} refreshRole={refreshRole} />}
-          />
-          <Route
-            path="/admin/users"
-            element={
-              <AdminUsers
-                key={JSON.stringify([accessKey, linkedUserId])}
-                currentUserId={currentUser?.id}
-                linkedUserId={linkedUserId}
-                isAdmin={isAdmin}
-                roleChecked={roleChecked}
-                refreshRole={refreshRole}
-              />
-            }
-          />
-          <Route
-            path="/admin/comments"
-            element={
-              <AdminComments key={accessKey} isAdmin={isAdmin} roleChecked={roleChecked} refreshRole={refreshRole} />
-            }
-          />
-          <Route
-            path="/admin/feedback-reports"
-            element={<AdminFeedbackReports key={accessKey} isAdmin={isAdmin} roleChecked={roleChecked} />}
-          />
+          <Route element={!authChecked ? <Loading /> : currentUser ? <Outlet /> : <Navigate to="/" replace />}>
+            <Route
+              path="/feedback/history"
+              element={<FeedbackReports key={`feedback-history-${accessKey}`} currentUserId={currentUser?.id} />}
+            />
+            <Route
+              path="/admin/maps"
+              element={<AdminMaps key={accessKey} isAdmin={isAdmin} roleChecked={roleChecked} />}
+            />
+            <Route
+              path="/admin/folders"
+              element={<AdminFolders key={accessKey} isAdmin={isAdmin} roleChecked={roleChecked} refreshRole={refreshRole} />}
+            />
+            <Route
+              path="/admin/users"
+              element={
+                <AdminUsers
+                  key={JSON.stringify([accessKey, linkedUserId])}
+                  currentUserId={currentUser?.id}
+                  linkedUserId={linkedUserId}
+                  isAdmin={isAdmin}
+                  roleChecked={roleChecked}
+                  refreshRole={refreshRole}
+                />
+              }
+            />
+            <Route
+              path="/admin/comments"
+              element={
+                <AdminComments key={accessKey} isAdmin={isAdmin} roleChecked={roleChecked} refreshRole={refreshRole} />
+              }
+            />
+            <Route
+              path="/admin/feedback-reports"
+              element={<FeedbackReports key={`admin-feedback-${accessKey}`} adminView isAdmin={isAdmin} roleChecked={roleChecked} />}
+            />
+          </Route>
           {/* issue #28 用のテストページ追加 */}
           <Route path="/test" element={<TestMapView />} />
 
           <Route path="*" element={<NotFound />} />
-        </Routes>
+        </Routes>}
       </main>
     </div>
   );

@@ -1,114 +1,341 @@
-import { Link } from "react-router-dom";
-import { DEFAULT_DISPLAY_NAME } from "../lib/displayName.js";
+import { useEffect, useState } from "react";
+import { Link, useLocation } from "react-router-dom";
+import EditableSection from "../components/EditableSection.jsx";
+import Icon from "../components/Icon.jsx";
+import { defaultGuideText, guideSections } from "../lib/howToUseContent.js";
+import { loginGuidePreference } from "../lib/loginGuide.js";
+import { supabase } from "../lib/supabase.js";
+import { showToast } from "../lib/toast.js";
 
-export default function HowToUse() {
+const guideColumns = "content,revision,custom_sections";
+const guideSectionClass = "rounded-2xl border border-line bg-surface p-5 sm:p-6";
+const paragraphClass = "mt-3 whitespace-pre-line break-words leading-7 text-sub";
+const listClass = "mt-3 list-disc space-y-2 pl-6 leading-7 text-sub";
+const feedbackLabel = "要望・不具合報告";
+const descriptionKey = (id) => `${id}:description`;
+
+function loadGuide() {
+  return supabase.from("how_to_use_guide").select(guideColumns).eq("id", true);
+}
+
+function GuideFeedback({ text }) {
+  const index = text.indexOf(feedbackLabel);
+  const link = <Link to="/feedback" className="font-semibold underline">{feedbackLabel}</Link>;
+
+  if (index === -1) {
+    return <p className={paragraphClass}>{text}{" "}{link}</p>;
+  }
+
   return (
-    <div className="mx-auto w-full max-w-4xl px-4 py-8 sm:px-6">
-      <div className="mb-8">
-        <h1 className="text-2xl font-bold text-ink sm:text-3xl">
-          めもっぷの使い方
-        </h1>
-        <p className="mt-3 text-sub">
-          地図を作成して、思い出の場所を記録・共有してみましょう。
-        </p>
-      </div>
+    <p className={paragraphClass}>
+      {text.slice(0, index)}{link}{text.slice(index + feedbackLabel.length)}
+    </p>
+  );
+}
 
-      <div className="space-y-6">
-        <section aria-labelledby="username-guide" className="rounded-2xl border border-line bg-surface p-5 sm:p-6">
-          <h2 id="username-guide" className="text-xl font-bold text-ink">
-            ユーザー名を登録する
-          </h2>
-          <p className="mt-3 leading-7 text-sub">
-            ログイン後、画面右上のメニューを開き、一番上の名前を選びます。未設定の場合は「{DEFAULT_DISPLAY_NAME}」と表示されます。
-            ユーザー名を入力し、「保存する」を押してください。
-          </p>
-          <Link to="/settings/profile" className="btn mt-3">
-            ユーザー名の設定を開く
-          </Link>
-        </section>
-
-        <section aria-labelledby="posting-guidelines" className="rounded-2xl border border-line bg-surface p-5 sm:p-6">
-          <h2 id="posting-guidelines" className="text-xl font-bold text-ink">
-            <span aria-hidden="true" className="mr-2">⚠️</span>
-            投稿時の注意事項
-          </h2>
-          <ul className="mt-3 list-disc space-y-2 pl-6 leading-7 text-sub">
-            <li>個人情報や個人が特定されるような情報を記載・投稿しないでください。</li>
-            <li>思いやりをもって使いましょう。</li>
-          </ul>
-        </section>
-
-        <section className="rounded-2xl border border-line bg-surface p-5 sm:p-6">
-          <h2 className="text-xl font-bold text-ink">
-            地図を作成する
-          </h2>
-          <p className="mt-3 leading-7 text-sub">
-            地図の作成にはログインが必要です。
-            「新しいマップ」ボタン（スマホでは「＋マップ」）からマップの新規作成ができます。
-          </p>
-        </section>
-
-        <section className="rounded-2xl border border-line bg-surface p-5 sm:p-6">
-          <h2 className="text-xl font-bold text-ink">
-            地図の共有設定
-          </h2>
-
-          <p className="mt-3 leading-7 text-sub">
-            地図の公開範囲を設定して、共有用のURLをコピーします。
-            公開範囲は、以下の3種類から選択できます。
-          </p>
-
-          <ul className="mt-3 list-disc space-y-2 pl-6 leading-7 text-sub">
-            <li>
-              <strong className="text-ink">公開：</strong>
-              公開マップ一覧に掲載され、ログインせずに誰でも閲覧できます。
+function GuideSectionContent({ fields, values }) {
+  if (fields[0].id === "shareIntro") {
+    const [intro, ...details] = fields;
+    const instructions = details.pop();
+    return (
+      <>
+        <p className={paragraphClass}>{values[intro.id]}</p>
+        <ul className={listClass}>
+          {details.map(({ id, label }) => (
+            <li key={id} className="whitespace-pre-line break-words">
+              <strong className="text-ink">{label}：</strong>{values[id]}
             </li>
-            <li>
-              <strong className="text-ink">URL限定公開：</strong>
-              公開マップ一覧には掲載されず、共有URLを知っている人が閲覧できます。
-            </li>
-            <li>
-              <strong className="text-ink">非公開：</strong>
-              作成者と管理者だけが閲覧できます。
-            </li>
-          </ul>
+          ))}
+        </ul>
+        <p className={paragraphClass}>{values[instructions.id]}</p>
+      </>
+    );
+  }
 
-          <p className="mt-3 leading-7 text-sub">
-            地図を共有したい場合は、公開範囲を「公開」または
-            「URL限定公開」に設定し、共有URLを相手に送ります。
-          </p>
-        </section>
+  return fields.map(({ id, list }) => {
+    const value = values[id];
+    if (id === "feedback") return <GuideFeedback key={id} text={value} />;
+    if (list) {
+      return (
+        <ul key={id} className={listClass}>
+          {value.split("\n").filter((line) => line.trim()).map((line, index) => (
+            <li key={index} className="break-words">{line}</li>
+          ))}
+        </ul>
+      );
+    }
+    return <p key={id} className={paragraphClass}>{value}</p>;
+  });
+}
 
-        <section className="rounded-2xl border border-line bg-surface p-5 sm:p-6">
-          <h2 className="text-xl font-bold text-ink">
-            ピンを追加してメモを残す
-          </h2>
-          <p className="mt-3 leading-7 text-sub">
-            地図上の記録したい場所をクリックまたはタップしてピンを追加します。
-            タイトルとお店の情報を入力して、保存しましょう。
-          </p>
-        </section>
+function combineGuideDescription(fields, values) {
+  if (fields[0].id === "shareIntro") {
+    const [intro, ...details] = fields;
+    const instructions = details.pop();
+    const options = details.map(({ id, label }) => `- ${label}：${values[id]}`).join("\n");
+    return [values[intro.id], options, values[instructions.id]].join("\n\n");
+  }
 
-        <section className="rounded-2xl border border-line bg-surface p-5 sm:p-6">
-          <h2 className="text-xl font-bold text-ink">
-            マップ移動ボタンについて
-          </h2>
-          <p className="mt-3 leading-7 text-sub">
-            地図上でボタンを置きたい場所をクリックまたはタップし、ピンの追加画面で「マップ移動」を選びます。
-            ボタンの名前を入力し、移動先のマップを選んで保存します。
-          </p>
-          <p className="mt-3 leading-7 text-sub">
-            地図上のマップ移動ボタンをダブルクリックすると、設定したマップへ直接移動できます。
-            スマホでは、ボタンをタップして詳細を開き、「（マップ名）へ移動」を押します。
-          </p>
-        </section>
-      </div>
+  return fields.map(({ id, list }) => {
+    const text = values[id];
+    if (list) return text.split("\n").filter((line) => line.trim()).map((line) => `- ${line}`).join("\n");
+    if (id === "feedback" && !text.includes(feedbackLabel)) return `${text} ${feedbackLabel}`;
+    return text;
+  }).join("\n\n");
+}
 
-      <div className="mt-8">
-        <Link to="/" className="btn btn-primary">
-          戻る
-        </Link>
-      </div>
+function GuideDescription({ text }) {
+  return text.split(/\n[ \t]*\n/).map((paragraph, index) => {
+    const lines = paragraph.split("\n");
+    if (lines.every((line) => line.startsWith("- "))) {
+      return (
+        <ul key={index} className={listClass}>
+          {lines.map((line, lineIndex) => <li key={lineIndex} className="break-words">{line.slice(2)}</li>)}
+        </ul>
+      );
+    }
+    if (paragraph.includes(feedbackLabel)) return <GuideFeedback key={index} text={paragraph} />;
+    return <p key={index} className={paragraphClass}>{paragraph}</p>;
+  });
+}
+
+function GuideField({ label, value, onChange, multiline = false, disabled, readOnly = false }) {
+  const props = {
+    value,
+    onChange: readOnly ? undefined : (event) => onChange(event.target.value),
+    className: "field mt-1 read-only:bg-paper",
+    maxLength: multiline ? 16000 : 100,
+    required: true,
+    disabled,
+    readOnly,
+  };
+  return (
+    <label className="block text-sm font-medium text-ink">
+      {label}
+      {multiline ? <textarea {...props} rows={5} /> : <input {...props} type="text" />}
+    </label>
+  );
+}
+
+export default function HowToUse({ currentUser, isAdmin }) {
+  const returnTo = useLocation().state?.returnTo;
+  const [pendingPreference, setPendingPreference] = useState(null);
+  const [guide, setGuide] = useState(null);
+  const [editor, setEditor] = useState(null);
+  const [opening, setOpening] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState("");
+  const hideOnLogin = currentUser?.user_metadata?.[loginGuidePreference] === true;
+  const editing = Boolean(isAdmin && editor);
+  const values = editing ? editor.values : { ...defaultGuideText, ...guide?.content };
+  const customSections = (editing ? editor : guide)?.custom_sections ?? [];
+
+  useEffect(() => {
+    const controller = new AbortController();
+    async function readGuide() {
+      const { data, error } = await loadGuide().abortSignal(controller.signal).maybeSingle();
+      if (!controller.signal.aborted && !error && data) setGuide((current) => current ?? data);
+    }
+    readGuide();
+    return () => controller.abort();
+  }, []);
+
+  async function handleLoginGuidePreference(event) {
+    const checked = event.target.checked;
+    setPendingPreference(checked);
+    try {
+      const { error } = await supabase.auth.updateUser({ data: { [loginGuidePreference]: checked } });
+      if (error) throw error;
+    } catch {
+      showToast("表示設定を保存できませんでした。もう一度お試しください。", { tone: "error" });
+    } finally {
+      setPendingPreference(null);
+    }
+  }
+
+  async function startEditing() {
+    setOpening(true);
+    const { data, error } = await loadGuide().maybeSingle();
+    setOpening(false);
+    if (error || !data) {
+      showToast("使い方の内容を読み込めませんでした。もう一度お試しください。", { tone: "error" });
+      return;
+    }
+    setGuide(data);
+    setSaveError("");
+    const values = { ...defaultGuideText, ...data.content };
+    for (const { id, fields } of guideSections) {
+      values[descriptionKey(id)] ??= combineGuideDescription(fields, values);
+    }
+    setEditor({ ...data, values });
+  }
+
+  function updateField(id, value) {
+    setEditor((current) => ({ ...current, values: { ...current.values, [id]: value } }));
+  }
+
+  function addSection() {
+    setEditor((current) => {
+      const id = Math.max(0, ...current.custom_sections.map((section) => section.id)) + 1;
+      return { ...current, custom_sections: [...current.custom_sections, { id, title: "", body: "" }] };
+    });
+  }
+
+  function updateCustomSection(id, field, value) {
+    setEditor((current) => ({
+      ...current,
+      custom_sections: current.custom_sections.map((section) =>
+        section.id === id ? { ...section, [field]: value } : section),
+    }));
+  }
+
+  function removeCustomSection(id) {
+    setEditor((current) => ({ ...current, custom_sections: current.custom_sections.filter((section) => section.id !== id) }));
+  }
+
+  async function saveGuide(event) {
+    event.preventDefault();
+    if (!editing || saving) return;
+    const fieldIds = ["title", ...guideSections.map(({ id }) => descriptionKey(id))];
+    const fields = fieldIds.map((id) => [id, editor.values[id].trim()]);
+    const custom = customSections.map(({ id, title, body }) => ({ id, title: title.trim(), body: body.trim() }));
+    if (fields.some(([, text]) => !text) || custom.some(({ title, body }) => !title || !body)) {
+      setSaveError("空欄の項目に内容を入力してください。");
+      return;
+    }
+
+    setSaving(true);
+    setSaveError("");
+    // 旧形式で保存済みの説明を基準にし、変更した説明だけを上書きする。
+    const previousValues = { ...defaultGuideText, ...editor.content };
+    const defaults = { ...defaultGuideText };
+    for (const { id, fields } of guideSections) {
+      defaults[descriptionKey(id)] = combineGuideDescription(fields, previousValues).trim();
+    }
+    const content = { ...editor.content };
+    for (const [id, text] of fields) {
+      if (text === defaults[id]) {
+        delete content[id];
+      } else {
+        content[id] = text;
+      }
+    }
+    const { data, error } = await supabase
+      .from("how_to_use_guide")
+      .update({ content, custom_sections: custom, revision: editor.revision + 1 })
+      .eq("id", true)
+      .eq("revision", editor.revision)
+      .select(guideColumns)
+      .maybeSingle();
+    setSaving(false);
+    if (error) {
+      setSaveError("変更を保存できませんでした。もう一度お試しください。");
+      return;
+    }
+    if (!data) {
+      setSaveError("保存できませんでした。他の管理者が更新した場合は、編集内容を控え、キャンセルしてから開き直してください。");
+      return;
+    }
+    setGuide(data);
+    setEditor(null);
+    showToast("使い方を更新しました。");
+  }
+
+  return (
+    <div className="mx-auto h-full w-full max-w-4xl overflow-y-auto px-4 py-8 sm:px-6">
+      <form onSubmit={saveGuide}>
+        <div className="mb-8">
+          {editing ? (
+            <GuideField label="ページのタイトル" value={values.title} onChange={(value) => updateField("title", value)} disabled={saving} />
+          ) : (
+            <div className="flex items-center gap-2">
+              <h1 className="text-2xl font-bold text-ink sm:text-3xl">{values.title}</h1>
+              {isAdmin && (
+                <button type="button" className="btn-icon" aria-label="使い方を編集" title="使い方を編集" onClick={startEditing} disabled={opening}>
+                  <Icon name="edit" />
+                </button>
+              )}
+            </div>
+          )}
+          {currentUser && !editing && (
+            <div className="mt-3">
+              <label className="flex min-h-10 w-fit items-center gap-2 text-sm text-ink">
+                <input
+                  type="checkbox"
+                  className="size-4 accent-accent"
+                  checked={pendingPreference ?? hideOnLogin}
+                  disabled={pendingPreference !== null}
+                  onChange={handleLoginGuidePreference}
+                  aria-describedby="login-guide-preference-note"
+                />
+                次のログインからは表示しない
+              </label>
+              <p id="login-guide-preference-note" className="text-sm text-sub">
+                （この画面は右上のメニューからいつでも確認できます）
+              </p>
+            </div>
+          )}
+        </div>
+
+        <div className="space-y-6">
+          {editing ? (
+            <>
+              {guideSections.map(({ id }, index) => (
+                <EditableSection key={id} index={index} saving={saving}>
+                  <GuideField label="見出し" value={values[id]} readOnly />
+                  <GuideField label="説明" value={values[descriptionKey(id)]} onChange={(value) => updateField(descriptionKey(id), value)} multiline />
+                </EditableSection>
+              ))}
+              {customSections.map(({ id, title, body }, index) => (
+                <EditableSection key={id} index={guideSections.length + index} saving={saving} canRemove onRemove={() => removeCustomSection(id)}>
+                  <GuideField label="見出し" value={title} onChange={(value) => updateCustomSection(id, "title", value)} />
+                  <GuideField label="説明" value={body} onChange={(value) => updateCustomSection(id, "body", value)} multiline />
+                </EditableSection>
+              ))}
+              <button type="button" className="btn" disabled={saving || customSections.length >= 30} onClick={addSection}>項目を追加</button>
+            </>
+          ) : (
+            <>
+              {guideSections.map(({ id, icon, fields, link }) => (
+                <section key={id} aria-labelledby={id} className={guideSectionClass}>
+                  <h2 id={id} className="break-words text-xl font-bold text-ink">
+                    {icon && <span aria-hidden="true" className="mr-2">{icon}</span>}
+                    {values[id]}
+                  </h2>
+                  {values[descriptionKey(id)] == null
+                    ? <GuideSectionContent fields={fields} values={values} />
+                    : <GuideDescription text={values[descriptionKey(id)]} />}
+                  {link && (
+                    <Link to={link.to} state={link.to === "/settings/profile" ? { fromGuide: true, returnTo } : undefined} className={link.className}>
+                      {link.label}
+                    </Link>
+                  )}
+                </section>
+              ))}
+              {customSections.map(({ id, title, body }) => (
+                <section key={id} aria-labelledby={`custom-guide-${id}`} className={guideSectionClass}>
+                  <h2 id={`custom-guide-${id}`} className="wrap-anywhere text-xl font-bold text-ink">{title}</h2>
+                  <p className={paragraphClass}>{body}</p>
+                </section>
+              ))}
+            </>
+          )}
+        </div>
+
+        <div className="mt-8">
+          {editing ? (
+            <>
+              {saveError && <p role="alert" className="mb-3 text-sm text-danger">{saveError}</p>}
+              <div className="flex flex-wrap gap-2">
+                <button type="submit" className="btn btn-primary" disabled={saving}>{saving ? "保存中…" : "保存"}</button>
+                <button type="button" className="btn" disabled={saving} onClick={() => setEditor(null)}>キャンセル</button>
+              </div>
+            </>
+          ) : (
+            <Link to={returnTo || "/"} className="btn btn-primary">戻る</Link>
+          )}
+        </div>
+      </form>
     </div>
   );
 }

@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
 import { supabase } from "../lib/supabase";
 import { notifySavedMapsChanged, subscribeSavedMapsChanged } from "../lib/savedMaps.js";
-import Icon from "./Icon.jsx";
 import { showToast } from "../lib/toast.js";
 
 const SAVE_TARGETS = {
@@ -21,8 +20,6 @@ export default function SaveToMyListButton({
     ownerId,
     currentUser,
     onSavedChange,
-    // "button"：文字のボタン（マップ詳細・フォルダ）．"icon"：ブックマークのアイコンだけ（一覧のカード）
-    variant = "button",
 }) {
     const [saved, setSaved] = useState(false);
     const [checkingSaved, setCheckingSaved] = useState(false);
@@ -135,7 +132,7 @@ export default function SaveToMyListButton({
             if (error) {
                 console.error("保存に失敗", error);
                 setSaveError(`保存に失敗しました。${error.message}`);
-                if (variant === "icon") showToast(removing ? "保存を解除できませんでした。" : "一覧に保存できませんでした。", { tone: "error" });
+                if (itemType === "map") showToast(removing ? "保存を解除できませんでした。" : "マイマップに保存できませんでした。", { tone: "error" });
                 return;
             }
 
@@ -151,7 +148,7 @@ export default function SaveToMyListButton({
                 `予期しないエラーが発生しました。${unexpectedError?.message ?? unexpectedError
                 }`,
             );
-            if (variant === "icon") showToast("保存できませんでした。もう一度お試しください。", { tone: "error" });
+            if (itemType === "map") showToast("保存できませんでした。もう一度お試しください。", { tone: "error" });
         } finally {
             setSaving(false);
         }
@@ -161,34 +158,14 @@ export default function SaveToMyListButton({
         return null;
     }
 
-    let buttonLabel = "自分のマップ一覧に保存";
+    let buttonLabel = itemType === "map" ? "マイマップに保存" : "フォルダを保存";
 
     if (checkingSaved) {
         buttonLabel = "確認中...";
     } else if (saving) {
         buttonLabel = saved && itemType === "map" ? "解除中..." : "保存中...";
     } else if (saved) {
-        buttonLabel = itemType === "map" ? "保存解除" : "保存済み";
-    }
-
-    // アイコンだけのブックマークボタン（一覧のカード用．X のブックマークと同じく，押すたびに保存と解除が切り替わる）．
-    // 保存済みは塗りつぶし．カードには文言を出す場所がないので，失敗したときは画面上部の通知で伝える．
-    if (variant === "icon") {
-        if (itemType !== "map") return null;
-        const iconLabel = saved ? "自分のマップ一覧から保存を解除" : "自分のマップ一覧に保存";
-        return (
-            <button
-                type="button"
-                onClick={handleSave}
-                disabled={checkingSaved || saving}
-                aria-pressed={saved}
-                aria-label={iconLabel}
-                title={saved ? "保存を解除" : "一覧に保存"}
-                className={`btn-icon ${saved ? "text-ink" : "text-line-strong hover:text-sub"}`}
-            >
-                <Icon name="bookmark" filled={saved} className="size-5" />
-            </button>
-        );
+        buttonLabel = itemType === "map" ? "保存を解除" : "保存済み";
     }
 
     return (
@@ -197,12 +174,12 @@ export default function SaveToMyListButton({
                 type="button"
                 onClick={handleSave}
                 disabled={checkingSaved || saving || (saved && itemType !== "map")}
-                className={saved ? "btn btn-sm" : "btn btn-sm btn-primary"}
+                className={`btn btn-sm ${itemType === "map" ? "min-h-8 px-2" : ""} ${saved ? "" : "btn-primary"}`}
             >
-                {buttonLabel}
+                {itemType === "map" ? <span className="text-xs">{buttonLabel}</span> : buttonLabel}
             </button>
 
-            {saveError && (
+            {saveError && itemType === "folder" && (
                 <p
                     role="alert"
                     className="notice-error absolute right-0 top-full z-20 mt-2 w-72 max-w-[80vw] shadow-md"

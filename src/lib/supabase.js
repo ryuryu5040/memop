@@ -23,6 +23,7 @@ import { addMapShareHeaders } from "./mapShareAccess.js";
 // そのままだとリクエスト先のURLにスラッシュが2つ並ぶ．
 const url = import.meta.env.VITE_SUPABASE_URL?.replace(/\/+$/, "");
 const key = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY;
+export const isStagingDatabase = url === "https://fxkiivksfqdagijlvnpk.supabase.co";
 
 if (!url || !key) {
   throw new Error(

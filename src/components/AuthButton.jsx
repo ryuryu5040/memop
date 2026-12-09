@@ -1,24 +1,32 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { supabase } from "../lib/supabase.js";
+import { isStagingDatabase, supabase } from "../lib/supabase.js";
 import { DEFAULT_DISPLAY_NAME } from "../lib/displayName.js";
+import { queueLoginGuide, takeLoginGuideDestination } from "../lib/loginGuide.js";
+import { clearQueuedTermsAgreement, queueTermsAgreement } from "../lib/terms.js";
 import Icon from "./Icon.jsx";
 import LogoutButton from "./LogoutButton.jsx";
+import TermsAgreement from "./TermsAgreement.jsx";
 
 // メールアドレスでのログイン（ログイン用リンクの送信）を表示するかどうか．
 // Supabase 標準のメール送信は上限が厳しく，チームメンバーにしか届かないため，
 // Resend との連携が済むまで一時的に隠す（#32）．再開するときは true にする．
 const SHOW_EMAIL_LOGIN = false;
+const reviewAccounts = ["memop-review-a@example.com", "memop-review-b@example.com"];
 
 export default function AuthButton({ centered = false, profile }) {
   // ログインに使うメールアドレスを保持する
   const [email, setEmail] = useState("");
+  const [reviewEmail, setReviewEmail] = useState(reviewAccounts[0]);
+  const [reviewPassword, setReviewPassword] = useState("");
 
   // 現在のログイン状態を保持する
   const [session, setSession] = useState(null);
 
   // ログイン処理中かどうか（連打による二重送信を防ぐ）
   const [submitting, setSubmitting] = useState(false);
+  const [agreedVersion, setAgreedVersion] = useState(null);
+  const agreed = Boolean(agreedVersion);
 
   // ログイン欄の中に出す結果の文言．{ tone: "info" | "error", text }
   // alert() だとスマホで画面全体が止まるので，押したボタンのそばに出す．
@@ -75,7 +83,7 @@ export default function AuthButton({ centered = false, profile }) {
   // 入力されたメールアドレスにログイン用リンクを送信する
   async function handleLogin() {
     // メールでのログインを止めている間は，何かの拍子に呼ばれても送信しない．
-    if (!SHOW_EMAIL_LOGIN || submitting) return;
+    if (!SHOW_EMAIL_LOGIN || submitting || !agreed) return;
     setSubmitting(true);
     setNotice(null);
 
@@ -99,47 +107,50 @@ export default function AuthButton({ centered = false, profile }) {
     }
   }
 
-  //github ログイン
-  async function handleGitHubLogin() {
-    if (submitting) return;
+  async function handleOAuthLogin(provider, label) {
+    if (submitting || !agreed) return;
     setSubmitting(true);
     setNotice(null);
 
     try {
+      queueLoginGuide();
+      queueTermsAgreement(agreedVersion);
       const { error } = await supabase.auth.signInWithOAuth({
-        provider: "github",
-        options: {
-          redirectTo: getReturnUrl(),
-        },
+        provider,
+        options: { redirectTo: getReturnUrl() },
       });
-
-      if (error) {
-        setNotice({ tone: "error", text: "GitHubでログインできませんでした。時間をおいて、もう一度お試しください。" });
-        console.error(error);
-      }
+      if (error) throw error;
+    } catch (error) {
+      clearQueuedTermsAgreement();
+      takeLoginGuideDestination();
+      setNotice({ tone: "error", text: `${label}でログインできませんでした。時間をおいて、もう一度お試しください。` });
+      console.error(error);
     } finally {
       setSubmitting(false);
     }
   }
 
-  // Google ログイン
-  async function handleGoogleLogin() {
-    if (submitting) return;
+  async function handleReviewLogin(event) {
+    event.preventDefault();
+    if (!isStagingDatabase || submitting || !reviewPassword || !agreed) return;
     setSubmitting(true);
     setNotice(null);
 
     try {
-      const { error } = await supabase.auth.signInWithOAuth({
-        provider: "google",
-        options: {
-          redirectTo: getReturnUrl(),
-        },
+      queueLoginGuide();
+      queueTermsAgreement(agreedVersion);
+      const { error } = await supabase.auth.signInWithPassword({
+        email: reviewEmail,
+        password: reviewPassword,
       });
-
-      if (error) {
-        setNotice({ tone: "error", text: "Googleでログインできませんでした。時間をおいて、もう一度お試しください。" });
-        console.error(error);
-      }
+      if (error) throw error;
+    } catch (error) {
+      clearQueuedTermsAgreement();
+      takeLoginGuideDestination();
+      const text = error?.code === "user_banned"
+        ? "このアカウントは停止されています。"
+        : "確認用アカウントでログインできませんでした。アカウントとパスワードを確認してください。";
+      setNotice({ tone: "error", text });
     } finally {
       setSubmitting(false);
     }
@@ -207,10 +218,11 @@ export default function AuthButton({ centered = false, profile }) {
   // ログインの選択肢．メールは送信回数に上限があるので，GitHub・Google を先に並べる．
   const loginForm = (
     <div className="space-y-2 text-left">
+      <TermsAgreement agreedVersion={agreedVersion} onChange={setAgreedVersion} disabled={submitting} />
       <button
         type="button"
-        onClick={handleGitHubLogin}
-        disabled={submitting}
+        onClick={() => handleOAuthLogin("github", "GitHub")}
+        disabled={submitting || !agreed}
         className="btn w-full"
       >
         <svg viewBox="0 0 24 24" aria-hidden="true" className="size-5 fill-current">
@@ -221,8 +233,8 @@ export default function AuthButton({ centered = false, profile }) {
 
       <button
         type="button"
-        onClick={handleGoogleLogin}
-        disabled={submitting}
+        onClick={() => handleOAuthLogin("google", "Google")}
+        disabled={submitting || !agreed}
         className="btn w-full"
       >
         <svg viewBox="0 0 24 24" aria-hidden="true" className="size-5">
@@ -272,7 +284,7 @@ export default function AuthButton({ centered = false, profile }) {
             />
             <button
               type="submit"
-              disabled={submitting || email.trim() === ""}
+              disabled={submitting || !agreed || email.trim() === ""}
               className="btn w-full"
             >
               ログイン用のメールを送る
@@ -283,6 +295,26 @@ export default function AuthButton({ centered = false, profile }) {
         <p className="text-xs leading-relaxed text-sub">
           メールアドレスでのログインは一時停止しています。GitHub または Google でログインしてください。
         </p>
+      )}
+
+      {isStagingDatabase && (
+        <details className="border-t border-line pt-2">
+          <summary className="min-h-10 cursor-pointer py-2 text-sm font-semibold text-ink">一般利用者として動作確認</summary>
+          <form onSubmit={handleReviewLogin} className="space-y-2 pb-2">
+            <label className="block text-sm text-ink">
+              確認用アカウント
+              <select aria-label="確認用アカウント" className="field mt-1" value={reviewEmail} onChange={(event) => setReviewEmail(event.target.value)}>
+                <option value={reviewAccounts[0]}>確認用 A</option>
+                <option value={reviewAccounts[1]}>確認用 B</option>
+              </select>
+            </label>
+            <label className="block text-sm text-ink">
+              確認用パスワード
+              <input type="password" className="field mt-1" autoComplete="current-password" required value={reviewPassword} onChange={(event) => setReviewPassword(event.target.value)} />
+            </label>
+            <button type="submit" disabled={submitting || !agreed || !reviewPassword} className="btn w-full">確認用アカウントでログイン</button>
+          </form>
+        </details>
       )}
 
       {notice && (
