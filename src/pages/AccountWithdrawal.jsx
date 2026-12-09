@@ -3,7 +3,6 @@ import { Link, useNavigate } from "react-router-dom";
 import AuthButton from "../components/AuthButton.jsx";
 import Loading from "../components/Loading.jsx";
 import { supabase } from "../lib/supabase.js";
-import { TERMS_VERSION } from "../lib/terms.js";
 import { showToast } from "../lib/toast.js";
 import { withdrawalPolicy } from "../lib/withdrawalPolicy.js";
 
@@ -31,7 +30,7 @@ export default function AccountWithdrawal({ currentUser, authChecked, accountAcc
     try {
       const body = legacyPending
         ? { deletePosts: withdrawal.deletePosts }
-        : { termsVersion: TERMS_VERSION };
+        : { termsVersion: accountAccess.termsVersion };
       const { error } = await supabase.functions.invoke("withdraw-account", { body });
       if (error) {
         const detail = await error.context?.json?.().catch(() => null);

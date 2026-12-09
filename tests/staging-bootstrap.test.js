@@ -569,6 +569,56 @@ test("空DBの初期化SQLが完走し、公開・共有・管理者の権限を
       assert.deepEqual((await db.query("select user_id, owner_withdrawn from public.folders where name = '引き継ぐフォルダ'")).rows, [{ user_id: null, owner_withdrawn: true }]);
       assert.deepEqual((await db.query("select user_id, author_withdrawn from public.feedback_reports where title = '引き継ぐ報告'")).rows, [{ user_id: null, author_withdrawn: true }]);
       assert.deepEqual((await db.query("select id from auth.users where id = $1", [newDeparture])).rows, []);
+
+      await db.exec(await readFile(
+        new URL("../supabase/migrations/20261209030843_editable_legal_documents.sql", import.meta.url), "utf8",
+      ));
+      const getLegalDocuments = async () => (await db.query("select public.get_legal_documents() result")).rows[0].result;
+      const publishLegalDocument = async (kind, revision, sections) => (await db.query(
+        "select public.save_legal_document($1, $2, $3::jsonb) result", [kind, revision, JSON.stringify(sections)],
+      )).rows[0].result;
+      const terms = [{ title: "利用について", body: "公開した利用規約です。" }];
+      const privacy = [{ title: "扱う情報", body: "公開したプライバシーポリシーです。" }];
+      const { rows: [{ id: readerSession }] } = await db.query("insert into auth.sessions (user_id) values ($1) returning id", [visitor]);
+
+      await changeRole("anon");
+      assert.deepEqual(await getLegalDocuments(), { revision: 0, version: TERMS_VERSION, documents: {} });
+      await assert.rejects(publishLegalDocument("terms", 0, terms), { code: "42501" });
+      await assert.rejects(db.query("select * from private.legal_document_revisions"), { code: "42501" });
+      await changeRole("authenticated", visitor, readerSession);
+      await accept(TERMS_VERSION);
+      await assert.rejects(publishLegalDocument("terms", 0, terms), { code: "42501" });
+
+      await changeRole("authenticated", admin, adminSession);
+      assert.equal((await state()).accepted, true);
+      await assert.rejects(publishLegalDocument("terms", 0, [{ title: "見出し", body: " \n　" }]), { code: "22023" });
+      assert.deepEqual(await publishLegalDocument("terms", 0, terms), {
+        revision: 1, version: `${TERMS_VERSION}.1`, documents: { terms },
+      });
+      assert.equal((await state()).termsVersion, `${TERMS_VERSION}.1`);
+      assert.equal((await state()).accepted, false);
+      await assert.rejects(accept(TERMS_VERSION), { code: "22023" });
+      await assert.rejects(publishLegalDocument("privacy", 1, privacy), { code: "42501" });
+      await accept(`${TERMS_VERSION}.1`);
+      assert.equal(await publishLegalDocument("privacy", 0, privacy), null);
+      assert.equal((await publishLegalDocument("terms", 1, terms)).revision, 1);
+      assert.deepEqual(await publishLegalDocument("privacy", 1, privacy), {
+        revision: 2, version: `${TERMS_VERSION}.2`, documents: { terms, privacy },
+      });
+
+      await changeRole("authenticated", visitor, readerSession);
+      assert.equal((await state()).accepted, false);
+      await assert.rejects(accept(`${TERMS_VERSION}.1`), { code: "22023" });
+      await accept(`${TERMS_VERSION}.2`);
+      assert.equal((await state()).accepted, true);
+      await changeRole("anon");
+      assert.deepEqual(await getLegalDocuments(), {
+        revision: 2, version: `${TERMS_VERSION}.2`, documents: { terms, privacy },
+      });
+      await db.exec("reset role");
+      assert.deepEqual((await db.query("select documents from private.legal_document_revisions where revision = 1")).rows, [
+        { documents: { terms } },
+      ]);
     });
   } finally {
     await db.close();

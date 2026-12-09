@@ -25,7 +25,8 @@ export default function AuthButton({ centered = false, profile }) {
 
   // ログイン処理中かどうか（連打による二重送信を防ぐ）
   const [submitting, setSubmitting] = useState(false);
-  const [agreed, setAgreed] = useState(false);
+  const [agreedVersion, setAgreedVersion] = useState(null);
+  const agreed = Boolean(agreedVersion);
 
   // ログイン欄の中に出す結果の文言．{ tone: "info" | "error", text }
   // alert() だとスマホで画面全体が止まるので，押したボタンのそばに出す．
@@ -113,7 +114,7 @@ export default function AuthButton({ centered = false, profile }) {
 
     try {
       queueLoginGuide();
-      queueTermsAgreement();
+      queueTermsAgreement(agreedVersion);
       const { error } = await supabase.auth.signInWithOAuth({
         provider,
         options: { redirectTo: getReturnUrl() },
@@ -137,7 +138,7 @@ export default function AuthButton({ centered = false, profile }) {
 
     try {
       queueLoginGuide();
-      queueTermsAgreement();
+      queueTermsAgreement(agreedVersion);
       const { error } = await supabase.auth.signInWithPassword({
         email: reviewEmail,
         password: reviewPassword,
@@ -217,7 +218,7 @@ export default function AuthButton({ centered = false, profile }) {
   // ログインの選択肢．メールは送信回数に上限があるので，GitHub・Google を先に並べる．
   const loginForm = (
     <div className="space-y-2 text-left">
-      <TermsAgreement checked={agreed} onChange={setAgreed} disabled={submitting} />
+      <TermsAgreement agreedVersion={agreedVersion} onChange={setAgreedVersion} disabled={submitting} />
       <button
         type="button"
         onClick={() => handleOAuthLogin("github", "GitHub")}

@@ -15,7 +15,7 @@ const demoEmails = {
   [viewer]: "viewer@example.test",
   [admin]: "admin@example.test",
 };
-const acceptedTerms = new Set();
+const acceptedTerms = new Map();
 const mapA = "10000000-0000-4000-8000-000000000001";
 const mapB = "10000000-0000-4000-8000-000000000002";
 const ownMap = "10000000-0000-4000-8000-000000000003";
@@ -138,6 +138,7 @@ await db.exec(await load("../supabase/migrations/20261202060146_admin_content_cr
 await db.exec("alter table public.feedback_reports add column author_withdrawn boolean not null default false");
 await db.exec(await load("../supabase/migrations/20261208055201_feedback_report_history.sql"));
 await db.exec(await load("../supabase/migrations/20261208071610_feedback_report_restore.sql"));
+await db.exec(await load("../supabase/migrations/20261209030843_editable_legal_documents.sql"));
 await db.query(`
   insert into public.feedback_reports (id, user_id, title, content, author_withdrawn)
   values
@@ -189,7 +190,7 @@ const api=http.createServer(async (req,res)=>{
     const destination=hostedOrigin
       ? (adminLogin?"/admin/feedback-reports":"/feedback/history")
       : (adminLogin?"/admin/users":"/");
-    if(hostedOrigin)acceptedTerms.add(id);
+    if(hostedOrigin && !acceptedTerms.has(id))acceptedTerms.set(id, TERMS_VERSION);
     res.writeHead(302,{Location:`${uiOrigin}${destination}#access_token=${jwt(id)}&refresh_token=fixture&expires_in=3600&token_type=bearer`});res.end();return;
   }
   const userId=getUserId(req);
@@ -213,11 +214,19 @@ const api=http.createServer(async (req,res)=>{
       await tx.query("select set_config('request.headers',$1,true)",[JSON.stringify(req.headers)]);
       if(url.pathname.startsWith("/rest/v1/rpc/")) {
         const name=url.pathname.split("/").pop();
-        if(name==="account_access_state")return { accepted: acceptedTerms.has(userId), deletePosts: null };
-        if(name==="accept_terms") {
-          if (!userId || data.terms_version !== TERMS_VERSION) throw Error("invalid terms acceptance");
-          acceptedTerms.add(userId);
-          return null;
+        if (["get_legal_documents", "account_access_state", "accept_terms", "save_legal_document"].includes(name)) {
+          const documents = (await tx.query("select public.get_legal_documents() as value")).rows[0].value;
+          if (name === "get_legal_documents") return documents;
+          const accepted = acceptedTerms.get(userId) === documents.version;
+          if (name === "account_access_state") return { accepted, termsVersion: documents.version, deletePosts: null };
+          if (name === "accept_terms") {
+            if (!userId || data.terms_version !== documents.version) throw Error("invalid terms acceptance");
+            acceptedTerms.set(userId, documents.version);
+            return null;
+          }
+          if (!accepted) throw Error("terms acceptance required");
+          return (await tx.query("select public.save_legal_document($1,$2,$3::jsonb) as value",
+            [data.document_kind, data.expected_revision, JSON.stringify(data.sections)])).rows[0].value;
         }
         if(name==="is_map_admin")return (await tx.query("select public.is_map_admin() value")).rows[0].value;
         if(name==="admin_content_creator_emails")return (await tx.query(

@@ -76,6 +76,10 @@ export default function App() {
   // 戻る・ログインは，詳細ページ側の見出しの行に置いてある（MapDetail.jsx）．
   const isMapDetail = /^\/maps\/(?!new\/?$)[^/]+\/?$/.test(location.pathname);
   const accessKey = JSON.stringify([currentUser?.id, isAdmin]);
+  function refreshAfterLegalPublication() {
+    recheckAccess();
+    refreshRole();
+  }
   const mapList = (
     <MapList
       key={accessKey}
@@ -153,8 +157,8 @@ export default function App() {
             : withdrawalPending ? <Navigate to="/settings/withdraw" replace />
               : <AccountAgreement key={currentUser.id} accountAccess={accountAccess} acceptTerms={acceptTerms} recheckAccess={recheckAccess} />
         ) : <Routes>
-          <Route path="/terms" element={<LegalPage />} />
-          <Route path="/privacy" element={<LegalPage privacy />} />
+          <Route path="/terms" element={<LegalPage key={`terms-${currentUser?.id}`} isAdmin={isAdmin && accountCanUseApp} onPublish={refreshAfterLegalPublication} />} />
+          <Route path="/privacy" element={<LegalPage key={`privacy-${currentUser?.id}`} privacy isAdmin={isAdmin && accountCanUseApp} onPublish={refreshAfterLegalPublication} />} />
           <Route path="/settings/withdraw" element={<AccountWithdrawal key={currentUser?.id} currentUser={currentUser} authChecked={authChecked} accountAccess={accountAccess} onPending={recheckAccess} />} />
           <Route path="/" element={mapList} />
           <Route path="/how-to-use" element={<HowToUse key={currentUser?.id} currentUser={currentUser} isAdmin={isAdmin} />} />

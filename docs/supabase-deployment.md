@@ -37,7 +37,7 @@ node scripts/deploy-supabase-migrations.mjs --plan
    supabase functions deploy withdraw-account --remote=対象のプロジェクト参照ID --use-api --no-verify-jwt
    ```
 
-2. SQLマイグレーションと、対応するVercelのフロントエンドを同じリリースで反映します。SQLの反映後は、同意が記録されたアカウントだけがログイン機能を利用できます。利用規約を変更する場合も、画面の `TERMS_VERSION` とSQL側の `private.current_terms_version()` を同じ版にそろえます。
+2. SQLマイグレーションと、対応するVercelのフロントエンドを同じリリースで反映します。SQLの反映後は、最新版への同意が記録されたアカウントだけがログイン機能を利用できます。管理画面から利用規約やプライバシーポリシーを公開すると、版が更新されます。コードで既定文の版を変更するときは、`TERMS_VERSION` とSQL側の `private.current_terms_version()` の基準日付をそろえます。
 3. 公開前にプライバシーポリシーの記載を運営担当で確認し、Vercelの `VITE_MEMOP_CONTACT_EMAIL` に公開用の問い合わせ窓口を設定します。
 4. 開発環境で使い捨てのアカウントを使い、同意前の操作制限と同意後の利用を確認します。退会後は、本人の公開マップと残るマップのピンが引き継がれ、本人の非公開・URL限定公開マップと本人のコメントが削除されることを確認します。退会処理が途中で止まった場合は、本人が退会画面から再開できます。
 
