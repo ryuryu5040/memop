@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link, useLocation } from "react-router-dom";
+import { Link, parsePath, useLocation } from "react-router-dom";
 import EditableSection from "../components/EditableSection.jsx";
 import Icon from "../components/Icon.jsx";
 import { defaultGuideText, guideSections } from "../lib/howToUseContent.js";
@@ -119,6 +119,7 @@ function GuideField({ label, value, onChange, multiline = false, disabled, readO
 
 export default function HowToUse({ currentUser, isAdmin }) {
   const returnTo = useLocation().state?.returnTo;
+  const backTo = returnTo || "/";
   const [pendingPreference, setPendingPreference] = useState(null);
   const [guide, setGuide] = useState(null);
   const [editor, setEditor] = useState(null);
@@ -332,7 +333,7 @@ export default function HowToUse({ currentUser, isAdmin }) {
               </div>
             </>
           ) : (
-            <Link to={returnTo || "/"} className="btn btn-primary">戻る</Link>
+            <Link to={backTo} className="btn btn-primary">{parsePath(backTo).pathname === "/" ? "TOPへ" : "戻る"}</Link>
           )}
         </div>
       </form>

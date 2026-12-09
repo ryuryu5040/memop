@@ -12,12 +12,16 @@ import TermsAgreement from "./TermsAgreement.jsx";
 // Supabase 標準のメール送信は上限が厳しく，チームメンバーにしか届かないため，
 // Resend との連携が済むまで一時的に隠す（#32）．再開するときは true にする．
 const SHOW_EMAIL_LOGIN = false;
-const reviewAccounts = ["memop-review-a@example.com", "memop-review-b@example.com"];
+const reviewAccounts = [
+  { email: "memop-review-a@example.com", label: "一般権限 A" },
+  { email: "memop-review-b@example.com", label: "一般権限 B" },
+  { email: "memop-review-c@example.com", label: "管理者権限 C" },
+];
 
 export default function AuthButton({ centered = false, profile }) {
   // ログインに使うメールアドレスを保持する
   const [email, setEmail] = useState("");
-  const [reviewEmail, setReviewEmail] = useState(reviewAccounts[0]);
+  const [reviewEmail, setReviewEmail] = useState(reviewAccounts[0].email);
   const [reviewPassword, setReviewPassword] = useState("");
 
   // 現在のログイン状態を保持する
@@ -299,13 +303,12 @@ export default function AuthButton({ centered = false, profile }) {
 
       {isStagingDatabase && (
         <details className="border-t border-line pt-2">
-          <summary className="min-h-10 cursor-pointer py-2 text-sm font-semibold text-ink">一般利用者として動作確認</summary>
+          <summary className="min-h-10 cursor-pointer py-2 text-sm font-semibold text-ink">確認用アカウントで動作確認</summary>
           <form onSubmit={handleReviewLogin} className="space-y-2 pb-2">
             <label className="block text-sm text-ink">
               確認用アカウント
               <select aria-label="確認用アカウント" className="field mt-1" value={reviewEmail} onChange={(event) => setReviewEmail(event.target.value)}>
-                <option value={reviewAccounts[0]}>確認用 A</option>
-                <option value={reviewAccounts[1]}>確認用 B</option>
+                {reviewAccounts.map(({ email, label }) => <option key={email} value={email}>{label}</option>)}
               </select>
             </label>
             <label className="block text-sm text-ink">
