@@ -31,7 +31,7 @@ export default function LegalPage({ privacy = false }) {
             </LegalSection>
             <LegalSection title="退会と削除">
               <p>{withdrawalPolicy.account}</p>
-              <p>{withdrawalPolicy.retainedData}投稿本文や画像に入力された個人情報の削除を希望する場合は、運営担当へお知らせください。</p>
+              <p>{withdrawalPolicy.retainedData}</p>
             </LegalSection>
             <LegalSection title="お問い合わせ">
               <p>ログイン中はアプリ内の<Link to="/feedback" className="text-accent-strong underline">「要望・不具合報告」</Link>から運営担当に連絡できます。報告するときは、対応に必要な情報だけを記載してください。</p>

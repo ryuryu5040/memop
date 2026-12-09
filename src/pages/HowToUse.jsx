@@ -9,14 +9,15 @@ import { showToast } from "../lib/toast.js";
 const guideColumns = "content,revision";
 const paragraphClass = "mt-3 whitespace-pre-line break-words leading-7 text-sub";
 const listClass = "mt-3 list-disc space-y-2 pl-6 leading-7 text-sub";
+const feedbackLabel = "要望・不具合報告";
 
 function loadGuide() {
   return supabase.from("how_to_use_guide").select(guideColumns).eq("id", true);
 }
 
-function GuideLinkedParagraph({ text, to, label }) {
-  const index = text.indexOf(label);
-  const link = <Link to={to} className="font-semibold underline">{label}</Link>;
+function GuideFeedback({ text }) {
+  const index = text.indexOf(feedbackLabel);
+  const link = <Link to="/feedback" className="font-semibold underline">{feedbackLabel}</Link>;
 
   if (index === -1) {
     return <p className={paragraphClass}>{text}{" "}{link}</p>;
@@ -24,7 +25,7 @@ function GuideLinkedParagraph({ text, to, label }) {
 
   return (
     <p className={paragraphClass}>
-      {text.slice(0, index)}{link}{text.slice(index + label.length)}
+      {text.slice(0, index)}{link}{text.slice(index + feedbackLabel.length)}
     </p>
   );
 }
@@ -48,9 +49,9 @@ function GuideSectionContent({ fields, values }) {
     );
   }
 
-  return fields.map(({ id, list, link }) => {
+  return fields.map(({ id, list }) => {
     const value = values[id];
-    if (link) return <GuideLinkedParagraph key={id} text={value} to={link.to} label={link.label} />;
+    if (id === "feedback") return <GuideFeedback key={id} text={value} />;
     if (list) {
       return (
         <ul key={id} className={listClass}>
