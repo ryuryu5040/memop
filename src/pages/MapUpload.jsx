@@ -249,6 +249,14 @@ export default function MapUpload() {
         return;
       }
 
+      if (folderId) {
+        const { data: canAdd, error: folderError } = await supabase.rpc("can_edit_folder", { target_folder_id: folderId });
+        if (folderError || !canAdd) {
+          setError("このフォルダにマップを追加できません。フォルダの編集権限を確認してください。");
+          return;
+        }
+      }
+
       // 制限中は、マップ行の保存より先に行う画像のアップロードも始めない。
       const { data: restriction, error: restrictionError } = await supabase
         .from("user_creation_restrictions")

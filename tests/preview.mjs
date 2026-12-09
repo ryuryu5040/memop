@@ -20,6 +20,8 @@ const mapA = "10000000-0000-4000-8000-000000000001";
 const mapB = "10000000-0000-4000-8000-000000000002";
 const ownMap = "10000000-0000-4000-8000-000000000003";
 const unlisted = "10000000-0000-4000-8000-000000000004";
+const publicFolder = "20000000-0000-4000-8000-000000000001";
+const unlistedFolder = "20000000-0000-4000-8000-000000000002";
 const load = (path) => readFile(new URL(path, import.meta.url), "utf8");
 await db.exec(await load("./fixtures/map-access-schema.sql"));
 await db.exec(`
@@ -40,15 +42,25 @@ await db.exec(`
     add column creator_username text;
   create table public.folders (
     id uuid primary key default gen_random_uuid(), name text, user_id uuid, parent_folder_id uuid,
-    owner_withdrawn boolean not null default false
+    created_at timestamptz not null default now(), owner_withdrawn boolean not null default false
   );
-  create table public.saved_folders (folder_id uuid, user_id uuid);
+  create table public.saved_folders (folder_id uuid, user_id uuid, primary key (folder_id,user_id));
+  create table public.folder_favorites (folder_id uuid, user_id uuid, primary key (folder_id,user_id));
   alter table public.folders enable row level security;
   create policy folders_read on public.folders for select to anon, authenticated using (true);
   create policy folders_insert on public.folders for insert to authenticated with check (user_id = (select auth.uid()));
+  create policy folders_update on public.folders for update to authenticated using (user_id = (select auth.uid()));
+  create policy folders_delete on public.folders for delete to authenticated using (user_id = (select auth.uid()));
+  create policy protected_withdrawn_folder_flag_update on public.folders as restrictive for update to authenticated
+    using (not owner_withdrawn) with check (not owner_withdrawn);
+  alter table public.saved_folders enable row level security;
+  create policy saved_folders_read on public.saved_folders for select to authenticated using (user_id = (select auth.uid()));
+  create policy saved_folders_insert on public.saved_folders for insert to authenticated with check (
+    user_id = (select auth.uid()) and exists (select 1 from public.folders where id = saved_folders.folder_id));
+  create policy saved_folders_delete on public.saved_folders for delete to authenticated using (user_id = (select auth.uid()));
   grant select on public.folders to anon, authenticated;
-  grant insert on public.folders to authenticated;
-  grant select on public.saved_folders to authenticated;
+  grant insert, update, delete on public.folders to authenticated;
+  grant select, insert, delete on public.saved_folders to authenticated;
 `);
 await db.query("insert into auth.users(id,email,is_admin) values ($1,$2,false),($3,$4,false),($5,$6,true)",
   [owner,demoEmails[owner],viewer,demoEmails[viewer],admin,demoEmails[admin]]);
@@ -143,6 +155,22 @@ await db.exec(await load("../supabase/migrations/20261209031818_legal_documents_
 await db.exec(await load("../supabase/migrations/20261202075429_editable_how_to_use.sql"));
 await db.exec(await load("../supabase/migrations/20261209032431_how_to_use_section_editor.sql"));
 await db.exec(await load("../supabase/migrations/20261209033551_protect_default_guide_sections.sql"));
+const bootstrap = await load("../docs/sql/initialize-staging.sql");
+const deleteFolder = bootstrap.match(/^CREATE OR REPLACE FUNCTION public\.delete_folder\([\s\S]*?^\$function\$;/m)[0];
+await db.exec(deleteFolder.replace("public.delete_folder", "private.delete_folder"));
+await db.exec(`
+  create function private.is_current_account_suspended() returns boolean language sql stable security definer set search_path = ''
+  as $$ select exists (select 1 from public.user_creation_restrictions where user_id = (select auth.uid())); $$;
+`);
+await db.exec(await load("../supabase/migrations/20261209035545_folder_access.sql"));
+await db.exec(`
+  create function public.rename_folder(target_folder_id uuid, expected_name text, new_name text)
+  returns jsonb language sql security invoker set search_path = ''
+  as $$ select private.rename_folder(target_folder_id, expected_name, new_name); $$;
+`);
+await db.query(`insert into public.folders (id, user_id, name, visibility, shared_role) values
+    ($1, $2, '共有のランチフォルダ', 'public', 'viewer'), ($3, $2, 'URL限定のランチフォルダ', 'unlisted', 'editor')`, [publicFolder, owner, unlistedFolder]);
+await db.query("insert into public.saved_folders (folder_id, user_id) values ($1, $2)", [publicFolder, viewer]);
 await db.query(`
   insert into public.feedback_reports (id, user_id, title, content, author_withdrawn)
   values
@@ -155,18 +183,17 @@ await db.query(`
 const uiPort=Number(process.env.PREVIEW_UI_PORT??4179);
 const apiPort=Number(process.env.PREVIEW_API_PORT??55439);
 // --lan を付けて起動したときは，同じ Wi-Fi のスマホからも開けるようにする（npm run test:preview:lan）．
-// 待ち受けをすべての接続先（0.0.0.0）にし，画面に出す URL はこのパソコンの LAN 内のアドレスにする．
-// 架空データだけを使うので，見られても困るものは無いが，同じネットワークの人なら誰でも開ける．
+// VPN などが同時に接続されている場合は、PREVIEW_LAN_ADDRESS で待ち受けるアドレスを選べる。
 const lan=process.argv.includes("--lan");
-const lanAddress=Object.values(os.networkInterfaces()).flat()
-  .find((address)=>address?.family==="IPv4"&&!address.internal)?.address;
-if(lan&&!lanAddress)throw Error("LAN のアドレスが見つかりません。Wi-Fi につながっているか確認してください。");
-const bindHost=lan?"0.0.0.0":"127.0.0.1";
-const publicHost=lan?lanAddress:"127.0.0.1";
+const lanAddresses=Object.values(os.networkInterfaces()).flat()
+  .filter((address)=>address?.family==="IPv4"&&!address.internal).map((address)=>address.address);
+const lanAddress=process.env.PREVIEW_LAN_ADDRESS??lanAddresses[0];
+if(lan&&!lanAddresses.includes(lanAddress))throw Error("指定された LAN のアドレスが見つかりません。ネットワーク接続を確認してください。");
+const bindHost=lan?lanAddress:"127.0.0.1";
 // ホストされた確認用URLでは、画面と架空APIを同じオリジンから配信する。
 const hostedOrigin=process.env.PREVIEW_ORIGIN ? new URL(process.env.PREVIEW_ORIGIN).origin : null;
-const uiOrigin=hostedOrigin??`http://${publicHost}:${uiPort}`;
-const apiOrigin=hostedOrigin??`http://${publicHost}:${apiPort}`;
+const uiOrigin=hostedOrigin??`http://${bindHost}:${uiPort}`;
+const apiOrigin=hostedOrigin??`http://${bindHost}:${apiPort}`;
 function jwt(userId) {
   const enc=(x)=>Buffer.from(JSON.stringify(x)).toString("base64url");
   return `${enc({alg:"HS256",typ:"JWT"})}.${enc({sub:userId,aud:"authenticated",role:"authenticated",exp:Math.floor(Date.now()/1000)+3600})}.local-test-signature`;
@@ -207,7 +234,8 @@ const api=http.createServer(async (req,res)=>{
   }
   if(url.pathname==="/") {
     const share=(await db.query("select token from private.map_share_tokens where map_id=$1",[unlisted])).rows[0].token;
-    res.setHeader("Content-Type","text/html; charset=utf-8");res.end(`<h1>ローカル動作確認</h1><a href="${uiOrigin}">未ログインのTOP</a><p><a href="/login/viewer">閲覧ユーザーでログイン</a></p><p><a href="/login/owner">作成者でログイン</a></p><p><a href="/login/admin">管理者でログイン</a></p><p><a href="${uiOrigin}/maps/${unlisted}?share=${share}">URL限定公開の共有リンク</a></p>`);return;
+    const folderShare=(await db.query("select token from private.folder_share_tokens where folder_id=$1",[unlistedFolder])).rows[0].token;
+    res.setHeader("Content-Type","text/html; charset=utf-8");res.end(`<meta name="viewport" content="width=device-width, initial-scale=1"><h1>ローカル動作確認</h1><a href="${uiOrigin}">めもっぷを開く</a><p><a href="/login/viewer">閲覧ユーザーでログイン</a></p><p><a href="/login/owner">作成者でログイン</a></p><p><a href="/login/admin">管理者でログイン</a></p><p><a href="${uiOrigin}/maps/${unlisted}?share=${share}">URL限定マップの共有リンク</a></p><p><a href="${uiOrigin}/folders/${unlistedFolder}?share=${folderShare}">URL限定フォルダの共有リンク</a></p>`);return;
   }
   let body="";for await(const chunk of req)body+=chunk;
   const data=body?JSON.parse(body):{};
@@ -245,6 +273,10 @@ const api=http.createServer(async (req,res)=>{
         }
         if(name==="accept_map_share_link")return (await tx.query("select public.accept_map_share_link($1,$2) value",[data.target_map_id,data.share_token])).rows[0].value;
         if(name==="get_map_share_token")return (await tx.query("select public.get_map_share_token($1) value",[data.target_map_id])).rows[0].value;
+        if(name==="get_folder_share_token")return (await tx.query("select public.get_folder_share_token($1) value",[data.target_folder_id])).rows[0].value;
+        if(name==="can_edit_folder")return (await tx.query("select public.can_edit_folder($1) value",[data.target_folder_id])).rows[0].value;
+        if(name==="rename_folder")return (await tx.query("select public.rename_folder($1,$2,$3) value",[data.target_folder_id,data.expected_name,data.new_name])).rows[0].value;
+        if(name==="delete_folder")return (await tx.query("select public.delete_folder($1,$2) value",[data.target_folder_id,data.expected_parent_folder_id])).rows[0].value;
         return [];
       }
       const table=url.pathname.split("/").pop();if(!tables.has(table))throw Error("unknown table");
@@ -256,6 +288,11 @@ const api=http.createServer(async (req,res)=>{
           const cursor=filter.match(/^\(created_at\.lt\.([^,]+),and\(created_at\.eq\.\1,id\.lt\.([^,)]+)\)\)$/);
           if(table==="feedback_reports"&&cursor) {
             conditions.push(`(created_at,id)<(${val(cursor[1])},${val(cursor[2])})`);
+            continue;
+          }
+          const editableFolders=filter.match(/^\(user_id\.eq\.([^,]+),shared_role\.eq\.editor\)$/);
+          if(table==="folders"&&editableFolders) {
+            conditions.push(`(user_id=${val(editableFolders[1])} or shared_role='editor')`);
             continue;
           }
           const ownOrUnowned=filter.match(/^\(user_id\.eq\.([^,]+),user_id\.is\.null\)$/);

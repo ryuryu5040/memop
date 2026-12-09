@@ -1,0 +1,22 @@
+const isUuid = (value) => /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value ?? "");
+
+export function currentFolderShare(location = window.location.href) {
+  const url = new URL(location);
+  const linkedFolderId = url.pathname.match(/^\/folders\/([^/]+)\/?$/)?.[1];
+  const folderId = linkedFolderId ?? (/^\/maps\/new\/?$/.test(url.pathname) ? url.searchParams.get("folder") : null);
+  const token = url.searchParams.get("share") ?? linkedFolderId;
+  if (!isUuid(folderId) || !isUuid(token)) return null;
+  return { folderId: folderId.toLowerCase(), token: token.toLowerCase() };
+}
+
+export function addFolderShareHeaders(input, init, supabaseUrl) {
+  const requestUrl = new URL(input instanceof Request ? input.url : input);
+  if (requestUrl.origin !== new URL(supabaseUrl).origin || !requestUrl.pathname.startsWith("/rest/v1/")) return init;
+
+  const share = currentFolderShare();
+  if (!share) return init;
+  const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined));
+  headers.set("x-folder-share-id", share.folderId);
+  headers.set("x-folder-share-token", share.token);
+  return { ...init, headers };
+}

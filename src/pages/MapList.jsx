@@ -1,10 +1,11 @@
 import { getMapVisibility, getMapVisibilityLabel } from "../lib/mapVisibility.js";
 import { subscribeSavedMapsChanged } from "../lib/savedMaps.js";
 import { useEffect, useRef, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { supabase } from "../lib/supabase";
 import { canManageContent } from "../lib/mapAccess";
 import { getMapShareUrl } from "../lib/mapShareLinks";
+import { canEditFolder, FOLDER_VISIBILITIES, getFolderMapCreationPath, getFolderShareUrl } from "../lib/folderAccess.js";
 import { useMapImage } from "../lib/mapImages";
 import { getMapInitialView, isTileMap, thumbnailTiles, TILE_ATTRIBUTION_URL } from "../lib/tileMaps.js";
 import Loading from "../components/Loading";
@@ -20,6 +21,8 @@ import { normalizeSearchText } from "../lib/searchText";
 
 import MoveMapModal from "../components/MoveMapModal";
 import SaveToMyListButton from "../components/SaveToMyListButton";
+import FolderSettings, { FolderSharedRoleSelect } from "../components/FolderSettings.jsx";
+import MapVisibilitySelect from "../components/MapVisibilitySelect.jsx";
 
 import ThreeDotMenu, {
   MenuItem,
@@ -112,8 +115,8 @@ function PublicMapsCard({ className = "" }) {
         <Icon name="globe" className="size-5" />
       </span>
       <span className="min-w-0 flex-1">
-        <span className="block font-bold text-ink">公開マップ</span>
-        <span className="block truncate text-xs text-sub">みんなが公開しているマップを見る</span>
+        <span className="block font-bold text-ink">公開マップ・フォルダ</span>
+        <span className="block truncate text-xs text-sub">みんなが公開しているマップやフォルダを見る</span>
       </span>
       <Icon name="chevronRight" className="size-5 text-accent-strong" />
     </Link>
@@ -146,6 +149,7 @@ function FavoriteButton({ active, onClick }) {
  */
 export default function MapList({ currentUser, authChecked, isAdmin, publicOnly = false }) {
   const { folderId } = useParams();
+  const { search } = useLocation();
   const navigate = useNavigate();
 
   // 今いるフォルダ自身．トップ階層のときは null．
@@ -157,7 +161,7 @@ export default function MapList({ currentUser, authChecked, isAdmin, publicOnly 
   const [loading, setLoading] = useState(true);
   const loadedListKey = useRef(null);
   const [error, setError] = useState(null);
-  // 指定されたフォルダIDが存在しない・循環参照している場合
+  // 指定されたフォルダが見つからない、または閲覧できない場合
   const [folderNotFound, setFolderNotFound] = useState(false);
 
   // マップのフォルダ移動に使う状態
@@ -169,11 +173,14 @@ export default function MapList({ currentUser, authChecked, isAdmin, publicOnly 
 
   const [isCreatingFolder, setIsCreatingFolder] = useState(false);
   const [newFolderName, setNewFolderName] = useState("");
+  const [newFolderVisibility, setNewFolderVisibility] = useState("private");
+  const [newFolderRole, setNewFolderRole] = useState("viewer");
   const [creatingFolder, setCreatingFolder] = useState(false);
   const [folderError, setFolderError] = useState("");
 
   // 今開いているフォルダの名前編集に使う状態
   const [isEditingFolder, setIsEditingFolder] = useState(false);
+  const [showFolderSettings, setShowFolderSettings] = useState(false);
   const [editingFolderName, setEditingFolderName] = useState("");
   const [updatingFolder, setUpdatingFolder] = useState(false);
   const [deletingFolderId, setDeletingFolderId] = useState(null);
@@ -181,6 +188,9 @@ export default function MapList({ currentUser, authChecked, isAdmin, publicOnly 
 
   const [openMenu, setOpenMenu] = useState(null);
   const [copiedMenu, setCopiedMenu] = useState(null);
+  const canManageFolder = canManageContent(folder, currentUser?.id, isAdmin);
+  const canEditCurrentFolder = canEditFolder(folder, currentUser?.id, isAdmin);
+  const canCreateHere = currentUser && (!folderId || canEditCurrentFolder);
 
   async function copyItemUrl(type, id) {
     const menuKey = `${type}-${id}`;
@@ -188,7 +198,7 @@ export default function MapList({ currentUser, authChecked, isAdmin, publicOnly 
       const map = maps.find((entry) => entry.id === id);
       const url = type === "map"
         ? await getMapShareUrl(id, map, canManageContent(map, currentUser?.id, isAdmin))
-        : new URL(`/folders/${id}`, window.location.origin).href;
+        : await getFolderShareUrl(childFolders.find((entry) => entry.id === id));
       await navigator.clipboard.writeText(url);
 
       setCopiedMenu(menuKey);
@@ -280,13 +290,18 @@ export default function MapList({ currentUser, authChecked, isAdmin, publicOnly 
   useEffect(() => {
     setIsEditingFolder(false);
     setEditingFolderName("");
+    setShowFolderSettings(false);
+    setIsCreatingFolder(false);
+    setNewFolderName("");
+    setNewFolderVisibility("private");
+    setNewFolderRole("viewer");
     setFolderError("");
   }, [folderId]);
 
   useEffect(() => {
     let cancelled = false;
 
-    const listKey = JSON.stringify([folderId, publicOnly, currentUser?.id, authChecked]);
+    const listKey = JSON.stringify([folderId, search, publicOnly, currentUser?.id, authChecked, isAdmin]);
     async function load() {
       if (loadedListKey.current !== listKey) setLoading(true);
       setError(null);
@@ -298,7 +313,7 @@ export default function MapList({ currentUser, authChecked, isAdmin, publicOnly 
         }
 
         if (publicOnly) {
-          // 全公開マップを取得してから、既存の名前検索・並び替えを適用する。
+          // 公開のものだけを取得してから、既存の検索・並び替えを適用する。
           const publicMaps = [];
           for (let start = 0; ; start += 500) {
             const { data, error } = await supabase.from("maps")
@@ -310,9 +325,21 @@ export default function MapList({ currentUser, authChecked, isAdmin, publicOnly 
             publicMaps.push(...(data ?? []));
             if (!data || data.length < 500) break;
           }
+          const publicFolders = [];
+          for (let start = 0; ; start += 500) {
+            const { data, error } = await supabase.from("folders")
+              .select(currentUser ? "*, folder_favorites(user_id)" : "*")
+              .eq("visibility", "public").order("name").order("id").range(start, start + 499);
+            if (cancelled) return;
+            if (error) throw error;
+            publicFolders.push(...(data ?? []));
+            if (!data || data.length < 500) break;
+          }
           setFolder(null);
           setBreadcrumb([]);
-          setChildFolders([]);
+          setChildFolders(publicFolders.map((entry) => ({ ...entry,
+            is_favorited: (entry.folder_favorites ?? []).some((fav) => fav.user_id === currentUser?.id),
+          })));
           setAllFolders([]);
           setMaps(publicMaps.map((map) => ({ ...map,
             is_favorited: (map.map_favorites ?? []).some((fav) => fav.user_id === currentUser?.id),
@@ -336,13 +363,9 @@ export default function MapList({ currentUser, authChecked, isAdmin, publicOnly 
         const crumbs = [];
         let cursor = folderId;
         const visited = new Set();
-        let notFound = false;
 
         while (cursor) {
-          if (visited.has(cursor)) {
-            notFound = true;
-            break;
-          }
+          if (visited.has(cursor)) break;
           visited.add(cursor);
 
           const { data, error: folderError } = await supabase
@@ -359,102 +382,38 @@ export default function MapList({ currentUser, authChecked, isAdmin, publicOnly 
             throw folderError;
           }
 
-          if (!data) {
-            notFound = true;
-            break;
-          }
-
-
+          // 開けない祖先は表示せず、閲覧できる子フォルダを直接開けるようにする。
+          if (!data) break;
           if (!currentFolder) currentFolder = data;
           crumbs.unshift(data);
           cursor = data.parent_folder_id;
         }
 
-        if (notFound) {
+        if (folderId && !currentFolder) {
           setFolderNotFound(true);
           return;
         }
 
-        // 移動先の選択欄に表示するフォルダを取得する．
-        // 全ユーザーの全フォルダを無条件に見せると，自分が一度も開いたことのない
-        // 他人のフォルダの名前・階層構造まで見えてしまうため，
-        // 「自分の・持ち主なし・保存済み」のフォルダだけに絞る．
-        let foldersForMoveQuery = supabase
-          .from("folders")
-          .select("id, name, parent_folder_id, user_id")
-          .eq("owner_withdrawn", false)
-          .order("name");
-
-        foldersForMoveQuery = currentUser
-          ? foldersForMoveQuery.or(
-            `user_id.eq.${currentUser.id},user_id.is.null`,
-          )
-          : foldersForMoveQuery.is("user_id", null);
-
-        const { data: ownFoldersForMove, error: foldersForMoveError } =
-          await foldersForMoveQuery;
-
-        if (cancelled) return;
-        if (foldersForMoveError) throw foldersForMoveError;
-
-        let savedFoldersForMove = [];
-
+        let foldersForMove = [];
         if (currentUser) {
-          const {
-            data: savedFolderRowsForMove,
-            error: savedFolderRowsForMoveError,
-          } = await supabase
-            .from("saved_folders")
-            .select("folder_id")
-            .eq("user_id", currentUser.id);
-
+          let destinations = supabase.from("folders")
+            .select("id, name, parent_folder_id, user_id, visibility, shared_role").order("name");
+          if (!isAdmin) destinations = destinations.or(`user_id.eq.${currentUser.id},shared_role.eq.editor`);
+          const { data, error } = await destinations;
           if (cancelled) return;
-          if (savedFolderRowsForMoveError) throw savedFolderRowsForMoveError;
-
-          const savedFolderIdsForMove = (savedFolderRowsForMove ?? []).map(
-            (row) => row.folder_id,
-          );
-
-          if (savedFolderIdsForMove.length > 0) {
-            const {
-              data: savedFolderDataForMove,
-              error: savedFolderDataForMoveError,
-            } = await supabase
-              .from("folders")
-              .select("id, name, parent_folder_id, user_id")
-              .in("id", savedFolderIdsForMove);
-
-            if (cancelled) return;
-            if (savedFolderDataForMoveError) throw savedFolderDataForMoveError;
-
-            savedFoldersForMove = savedFolderDataForMove ?? [];
-          }
+          if (error) throw error;
+          foldersForMove = (data ?? []).filter((entry) => canEditFolder(entry, currentUser.id, isAdmin));
         }
 
-        const mergedFoldersForMove = [
-          ...(ownFoldersForMove ?? []),
-          ...savedFoldersForMove,
-        ];
-        const foldersForMove = Array.from(
-          new Map(
-            mergedFoldersForMove.map((f) => [f.id, f]),
-          ).values(),
-        );
-
-        // トップ階層なら parent_folder_id / folder_id が null のものだけ．
         let foldersQuery = supabase
           .from("folders")
-          .select("*, folder_favorites(user_id)")
+          .select(currentUser ? "*, folder_favorites(user_id)" : "*")
           .order("name");
 
         if (folderId) {
-          // 共有フォルダの中では、今まで通り子フォルダを取得
           foldersQuery = foldersQuery.eq("parent_folder_id", folderId);
         } else {
-          // トップでは、自分が作ったフォルダだけ取得
-          foldersQuery = foldersQuery
-            .is("parent_folder_id", null)
-            .eq("user_id", currentUser.id);
+          foldersQuery = foldersQuery.eq("user_id", currentUser.id);
         }
 
         const { data: folders, error: foldersError } = await foldersQuery;
@@ -462,7 +421,7 @@ export default function MapList({ currentUser, authChecked, isAdmin, publicOnly 
         if (cancelled) return;
         if (foldersError) throw foldersError;
 
-        // トップでは、自分が保存したフォルダも取得する
+        // トップでは、保存したフォルダも表示する。
         let savedFolders = [];
 
         if (!folderId) {
@@ -474,9 +433,7 @@ export default function MapList({ currentUser, authChecked, isAdmin, publicOnly 
           if (cancelled) return;
           if (savedFoldersError) throw savedFoldersError;
 
-          const savedFolderIds = (savedFolderRows ?? []).map(
-            (row) => row.folder_id,
-          );
+          const savedFolderIds = (savedFolderRows ?? []).map((row) => row.folder_id);
 
           if (savedFolderIds.length > 0) {
             const { data, error: savedFolderDataError } = await supabase
@@ -493,17 +450,13 @@ export default function MapList({ currentUser, authChecked, isAdmin, publicOnly 
 
         let mapsQuery = supabase
           .from("maps")
-          .select("*, map_favorites(user_id)")
+          .select(currentUser ? "*, map_favorites(user_id)" : "*")
           .order("created_at", { ascending: false });
 
         if (folderId) {
-          // 共有フォルダの中では、今まで通りそのフォルダのマップを取得
           mapsQuery = mapsQuery.eq("folder_id", folderId);
         } else {
-          // トップでは、自分が作ったマップだけ取得
-          mapsQuery = mapsQuery
-            .is("folder_id", null)
-            .eq("user_id", currentUser.id);
+          mapsQuery = mapsQuery.eq("user_id", currentUser.id);
         }
 
         const { data: mapsData, error: mapsError } = await mapsQuery;
@@ -541,7 +494,21 @@ export default function MapList({ currentUser, authChecked, isAdmin, publicOnly 
         setFolder(currentFolder);
         setBreadcrumb(crumbs);
 
-        const mergedFolders = [...(folders ?? []), ...savedFolders];
+        // 親を開けなくなっても、本人のマップと子フォルダはホームから開ける。
+        const parentIds = !folderId ? [...new Set([
+          ...(folders ?? []).map((entry) => entry.parent_folder_id),
+          ...(mapsData ?? []).map((entry) => entry.folder_id),
+        ].filter(Boolean))] : [];
+        const readableParents = new Set();
+        if (parentIds.length) {
+          const { data, error } = await supabase.from("folders").select("id").in("id", parentIds);
+          if (cancelled) return;
+          if (error) throw error;
+          for (const entry of data ?? []) readableParents.add(entry.id);
+        }
+        const mergedFolders = [
+          ...(folders ?? []).filter((entry) => folderId || !readableParents.has(entry.parent_folder_id)), ...savedFolders,
+        ];
 
         const uniqueFolders = Array.from(
           new Map(mergedFolders.map((folder) => [folder.id, folder])).values(),
@@ -559,9 +526,11 @@ export default function MapList({ currentUser, authChecked, isAdmin, publicOnly 
         }));
 
         setChildFolders(formattedFolders);
-        setAllFolders(foldersForMove ?? []);
+        setAllFolders(foldersForMove);
 
-        const mergedMaps = [...(mapsData ?? []), ...savedMaps];
+        const mergedMaps = [
+          ...(mapsData ?? []).filter((entry) => folderId || !readableParents.has(entry.folder_id)), ...savedMaps,
+        ];
 
         const uniqueMaps = Array.from(
           new Map(mergedMaps.map((map) => [map.id, map])).values(),
@@ -595,7 +564,7 @@ export default function MapList({ currentUser, authChecked, isAdmin, publicOnly 
     return () => {
       cancelled = true;
     };
-  }, [folderId, currentUser, authChecked, folderListVersion, publicOnly]);
+  }, [folderId, search, currentUser, authChecked, folderListVersion, publicOnly, isAdmin]);
 
   useEffect(() => {
     function refresh() { if (document.visibilityState === "visible") setFolderListVersion((version) => version + 1); }
@@ -612,6 +581,8 @@ export default function MapList({ currentUser, authChecked, isAdmin, publicOnly 
 
   function cancelCreatingFolder() {
     setNewFolderName("");
+    setNewFolderVisibility("private");
+    setNewFolderRole("viewer");
     setFolderError("");
     setIsCreatingFolder(false);
   }
@@ -673,7 +644,9 @@ export default function MapList({ currentUser, authChecked, isAdmin, publicOnly 
 
       if (updateError) {
         console.error("マップの移動に失敗", updateError);
-        setMoveError(`移動に失敗しました。${updateError.message}`);
+        setMoveError(updateError.message === "folder_edit_required"
+          ? "移動先のフォルダを編集できません。別の移動先を選んでください。"
+          : `移動に失敗しました。${updateError.message}`);
         return;
       }
 
@@ -704,7 +677,7 @@ export default function MapList({ currentUser, authChecked, isAdmin, publicOnly 
   /** 今のフォルダの中に，新しいフォルダを作る */
   async function handleCreateFolder(event) {
     event.preventDefault();
-    if (creatingFolder) return;
+    if (creatingFolder || !canCreateHere) return;
 
     const name = newFolderName.trim();
     if (!name) return;
@@ -725,7 +698,13 @@ export default function MapList({ currentUser, authChecked, isAdmin, publicOnly 
 
       const { data: created, error: insertError } = await supabase
         .from("folders")
-        .insert({ name, parent_folder_id: folderId ?? null, user_id: user.id })
+        .insert({
+          name,
+          parent_folder_id: folderId ?? null,
+          user_id: user.id,
+          visibility: newFolderVisibility,
+          shared_role: newFolderVisibility === "private" ? "viewer" : newFolderRole,
+        })
         .select()
         .single();
 
@@ -743,6 +722,8 @@ export default function MapList({ currentUser, authChecked, isAdmin, publicOnly 
         ),
       );
       setNewFolderName("");
+      setNewFolderVisibility("private");
+      setNewFolderRole("viewer");
       setIsCreatingFolder(false);
     } catch (e) {
       console.error("フォルダの作成中に予期しないエラー", e);
@@ -773,7 +754,7 @@ export default function MapList({ currentUser, authChecked, isAdmin, publicOnly 
       } = await supabase.auth.getUser();
 
       // 保存直前にログイン中の人を確認する。管理者かの最終判断は Supabase が行う。
-      if (userError || !canManageContent(folder, user?.id, isAdmin && user?.id === currentUser?.id)) {
+      if (userError || user?.id !== currentUser?.id || !canEditFolder(folder, user?.id, isAdmin)) {
         setFolderError("このフォルダは編集できません。");
         return;
       }
@@ -820,10 +801,7 @@ export default function MapList({ currentUser, authChecked, isAdmin, publicOnly 
     setFolderError("");
     try {
       const { data: { user }, error: userError } = await supabase.auth.getUser();
-      const canDelete = !userError && user && (
-        targetFolder.user_id === null
-        || canManageContent(targetFolder, user.id, isAdmin && user.id === currentUser?.id)
-      );
+      const canDelete = !userError && canManageContent(targetFolder, user?.id, isAdmin && user?.id === currentUser?.id);
       if (!canDelete) {
         setFolderError("このフォルダは削除できません。");
         return;
@@ -845,9 +823,10 @@ export default function MapList({ currentUser, authChecked, isAdmin, publicOnly 
 
       // 移動されたマップと子フォルダも、保存先の一覧を取り直して反映する。
       setFolderListVersion((version) => version + 1);
-      if (!deleted) setFolderError("このフォルダはすでに削除されています。");
-      if (targetFolder.id === folderId) {
-        navigate(targetFolder.parent_folder_id ? `/folders/${targetFolder.parent_folder_id}` : "/");
+      if (!deleted) setFolderError("フォルダがなくなったか、削除する権限が変更されました。");
+      if (deleted && targetFolder.id === folderId) {
+        const parent = breadcrumb.find((entry) => entry.id === targetFolder.parent_folder_id);
+        navigate(parent ? `/folders/${parent.id}` : "/");
       }
     } catch (deleteError) {
       console.error("フォルダ削除中の通信に失敗", deleteError);
@@ -862,7 +841,7 @@ export default function MapList({ currentUser, authChecked, isAdmin, publicOnly 
     setFolderError("");
 
     try {
-      await navigator.clipboard.writeText(window.location.href);
+      await navigator.clipboard.writeText(await getFolderShareUrl(folder));
       showToast("フォルダのURLをコピーしました。");
     } catch (error) {
       setFolderError(`URLのコピーに失敗しました. ${error.message}`);
@@ -995,7 +974,7 @@ export default function MapList({ currentUser, authChecked, isAdmin, publicOnly 
           </div>
 
           <div className="mt-8 border-t border-line pt-6">
-            <p className="text-sm text-sub">公開マップはログインせずに閲覧できます。</p>
+            <p className="text-sm text-sub">公開マップや公開フォルダはログインせずに閲覧できます。</p>
             <PublicMapsCard className="mt-3" />
           </div>
         </div>
@@ -1079,7 +1058,7 @@ export default function MapList({ currentUser, authChecked, isAdmin, publicOnly 
           />
         ) : (
           <h2 className="min-w-0 break-words text-xl font-bold text-ink">
-            {publicOnly ? "公開マップ" : folder ? folder.name : "マイマップ"}
+            {publicOnly ? "公開マップ・フォルダ" : folder ? folder.name : "マイマップ"}
           </h2>
         )}
 
@@ -1095,7 +1074,7 @@ export default function MapList({ currentUser, authChecked, isAdmin, publicOnly 
           )}
 
           {/* 名前の変更中だけ，確定とキャンセルのボタンを出す */}
-          {isEditingFolder && canManageContent(folder, currentUser?.id, isAdmin) && (
+          {isEditingFolder && canEditCurrentFolder && (
             <>
               <button
                 type="button"
@@ -1117,9 +1096,15 @@ export default function MapList({ currentUser, authChecked, isAdmin, publicOnly 
             </>
           )}
 
-          {!publicOnly && !isEditingFolder && <button
+          {folder && canEditCurrentFolder && !isEditingFolder && (
+            <Link to={getFolderMapCreationPath(folder)} aria-label="新しいマップ" className="btn btn-sm btn-primary">
+              <Icon name="plus" />マップ
+            </Link>
+          )}
+          {!publicOnly && canCreateHere && !isEditingFolder && <button
             type="button"
             onClick={startCreatingFolder}
+            aria-label="新しいフォルダ"
             className="btn btn-sm"
           >
             <Icon name="plus" />
@@ -1131,36 +1116,31 @@ export default function MapList({ currentUser, authChecked, isAdmin, publicOnly 
             ボタンを横に並べるとスマホで何段にも折り返し，マップにたどり着くまでが長くなるため．
             （マップのカードの「⋮」と同じ形）
           */}
-          {folderId && folder && !isEditingFolder && (
+          {folder && !isEditingFolder && (folder.visibility !== "private" || canEditCurrentFolder) && (
             <ThreeDotMenu
               label={`${folder.name}の操作メニューを開く`}
               isOpen={openMenu === "current-folder"}
               onToggle={() => setOpenMenu((current) => current === "current-folder" ? null : "current-folder")}
               onClose={() => setOpenMenu(null)}
             >
-              <MenuItem
-                icon="link"
-                onClick={() => {
+              {folder.visibility !== "private" && (
+                <MenuItem icon="link" onClick={() => { setOpenMenu(null); copyFolderUrl(); }}>
+                  URLをコピー
+                </MenuItem>
+              )}
+              {canEditCurrentFolder && (
+                <MenuItem icon="edit" disabled={deletingFolderId !== null} onClick={() => {
                   setOpenMenu(null);
-                  copyFolderUrl();
-                }}
-              >
-                URLをコピー
-              </MenuItem>
-
-              {/* 作成者本人と管理者だけが，名前の変更と削除をできる */}
-              {canManageContent(folder, currentUser?.id, isAdmin) && (
+                  setEditingFolderName(folder.name);
+                  setIsEditingFolder(true);
+                }}>
+                  名前を変更
+                </MenuItem>
+              )}
+              {canManageFolder && (
                 <>
-                  <MenuItem
-                    icon="edit"
-                    disabled={deletingFolderId !== null}
-                    onClick={() => {
-                      setOpenMenu(null);
-                      setEditingFolderName(folder.name);
-                      setIsEditingFolder(true);
-                    }}
-                  >
-                    名前を変更
+                  <MenuItem icon="edit" onClick={() => { setOpenMenu(null); setShowFolderSettings(true); }}>
+                    フォルダ設定
                   </MenuItem>
                   <MenuItem
                     icon="trash"
@@ -1180,9 +1160,19 @@ export default function MapList({ currentUser, authChecked, isAdmin, publicOnly 
         </div>
       </div>
 
+      {folder && (
+        <p className="mt-1 text-sm text-sub">
+          {FOLDER_VISIBILITIES.find(({ value }) => value === folder.visibility)?.label}
+          {currentUser && !canManageFolder && ` ・ ${canEditCurrentFolder ? "編集者" : "閲覧者"}`}
+        </p>
+      )}
+      {folder && canManageFolder && showFolderSettings && (
+        <FolderSettings key={folder.id} folder={folder} onClose={() => setShowFolderSettings(false)}
+          onSaved={(updated) => { setFolder(updated); setFolderListVersion((version) => version + 1); }} />
+      )}
 
-      {isCreatingFolder && (
-        <form onSubmit={handleCreateFolder} className="mt-3 flex max-w-md flex-wrap gap-2">
+      {isCreatingFolder && canCreateHere && (
+        <form onSubmit={handleCreateFolder} className="mt-3 max-w-md rounded-xl border border-line bg-surface p-3">
           <input
             type="text"
             value={newFolderName}
@@ -1196,23 +1186,20 @@ export default function MapList({ currentUser, authChecked, isAdmin, publicOnly 
             maxLength={100}
             placeholder="フォルダ名（例：豊洲）"
             aria-label="新しいフォルダの名前"
-            className="field basis-full sm:basis-0 sm:grow"
+            className="field"
           />
-          <button
-            type="submit"
-            disabled={creatingFolder || newFolderName.trim() === ""}
-            className="btn btn-primary"
-          >
-            作成
-          </button>
-          <button
-            type="button"
-            onClick={cancelCreatingFolder}
-            disabled={creatingFolder}
-            className="btn"
-          >
-            キャンセル
-          </button>
+          <MapVisibilitySelect id="new-folder-visibility" value={newFolderVisibility} onChange={setNewFolderVisibility}
+            disabled={creatingFolder} options={FOLDER_VISIBILITIES} />
+          {newFolderVisibility !== "private" && <FolderSharedRoleSelect id="new-folder-shared-role"
+            value={newFolderRole} onChange={setNewFolderRole} disabled={creatingFolder} />}
+          <div className="mt-3 flex flex-wrap gap-2">
+            <button type="submit" disabled={creatingFolder || newFolderName.trim() === ""} className="btn btn-primary">
+              作成
+            </button>
+            <button type="button" onClick={cancelCreatingFolder} disabled={creatingFolder} className="btn">
+              キャンセル
+            </button>
+          </div>
         </form>
       )}
 
@@ -1237,8 +1224,8 @@ export default function MapList({ currentUser, authChecked, isAdmin, publicOnly 
             type="search"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder={publicOnly ? "公開マップを検索" : "マップ・フォルダを検索"}
-            aria-label={publicOnly ? "公開マップ名検索" : "マップ・フォルダ名検索"}
+            placeholder={publicOnly ? "公開マップ・フォルダを検索" : "マップ・フォルダを検索"}
+            aria-label={publicOnly ? "公開マップ・フォルダ名検索" : "マップ・フォルダ名検索"}
             className="field pl-9"
           />
         </div>
@@ -1287,27 +1274,25 @@ export default function MapList({ currentUser, authChecked, isAdmin, publicOnly 
 
         {/* 絞り込みのチップ．スマホでは2段目に，横幅いっぱいで横スクロールにする */}
         <div className="order-4 -mx-4 flex basis-full gap-1.5 overflow-x-auto px-4 [scrollbar-width:none] sm:order-2 sm:mx-0 sm:basis-auto sm:overflow-visible sm:px-0">
-          {!publicOnly && (
-            <div role="group" aria-label="表示する種類" className="flex shrink-0 gap-1.5">
-              {displayTypeOptions.map(([value, label]) => (
-                <button
-                  key={value}
-                  type="button"
-                  onClick={() => setDisplayType(value)}
-                  aria-pressed={displayType === value}
-                  className={chipClassName(displayType === value)}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-          )}
+          <div role="group" aria-label="表示する種類" className="flex shrink-0 gap-1.5">
+            {displayTypeOptions.map(([value, label]) => (
+              <button
+                key={value}
+                type="button"
+                onClick={() => setDisplayType(value)}
+                aria-pressed={displayType === value}
+                className={chipClassName(displayType === value)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
 
           {/* 公開マップへの入口．スマホでは大きなカードの代わりに，チップの並びの最後に置く */}
           {showPublicMapsCard && (
             <Link to="/public-maps" className={`${chipClassName(false)} sm:hidden`}>
               <Icon name="globe" />
-              公開マップ
+              公開マップ・フォルダ
             </Link>
           )}
         </div>
@@ -1335,10 +1320,10 @@ export default function MapList({ currentUser, authChecked, isAdmin, publicOnly 
             : showOnlyFavorites
               ? "お気に入りに登録したものはまだありません。"
               : publicOnly
-                ? "公開されているマップはまだありません。"
+                ? "公開されているマップやフォルダはまだありません。"
                 : folder
                   ? "このフォルダにはまだ何もありません。"
-                  : "「公開マップ」から使いたいマップを保存できます。"}
+                  : "「公開マップ・フォルダ」から使いたいマップやフォルダを保存できます。"}
         </p>
       ) : (
         <>
@@ -1361,12 +1346,12 @@ export default function MapList({ currentUser, authChecked, isAdmin, publicOnly 
                   </Link>
 
                   <div className="relative z-10 flex shrink-0 items-center">
-                  <FavoriteButton
+                  {currentUser && <FavoriteButton
                     active={f.is_favorited}
                     onClick={(e) => toggleFolderFavorite(e, f.id, f.is_favorited)}
-                  />
+                  />}
 
-                  <ThreeDotMenu
+                  {(f.visibility !== "private" || canManageContent(f, currentUser?.id, isAdmin)) && <ThreeDotMenu
                     label={`${f.name}の操作メニューを開く`}
                     isOpen={openMenu === `folder-${f.id}`}
                     onToggle={() =>
@@ -1378,16 +1363,14 @@ export default function MapList({ currentUser, authChecked, isAdmin, publicOnly 
                     }
                     onClose={() => setOpenMenu(null)}
                   >
-                    <MenuItem
+                    {f.visibility !== "private" && <MenuItem
                       icon={copiedMenu === `folder-${f.id}` ? "check" : "link"}
                       onClick={() => copyItemUrl("folder", f.id)}
                     >
                       {copiedMenu === `folder-${f.id}` ? "コピーしました" : "URLをコピー"}
-                    </MenuItem>
+                    </MenuItem>}
 
-                    {currentUser &&
-                      (f.user_id === null ||
-                        canManageContent(f, currentUser.id, isAdmin)) && (
+                    {canManageContent(f, currentUser?.id, isAdmin) && (
                         <MenuItem
                           icon="trash"
                           danger
@@ -1400,7 +1383,7 @@ export default function MapList({ currentUser, authChecked, isAdmin, publicOnly 
                           削除
                         </MenuItem>
                       )}
-                  </ThreeDotMenu>
+                  </ThreeDotMenu>}
                   </div>
                 </li>
               ))}
