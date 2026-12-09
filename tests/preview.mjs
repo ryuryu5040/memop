@@ -142,6 +142,7 @@ await db.exec(await load("../supabase/migrations/20261209030843_editable_legal_d
 await db.exec(await load("../supabase/migrations/20261209031818_legal_documents_updated_on.sql"));
 await db.exec(await load("../supabase/migrations/20261202075429_editable_how_to_use.sql"));
 await db.exec(await load("../supabase/migrations/20261209032431_how_to_use_section_editor.sql"));
+await db.exec(await load("../supabase/migrations/20261209033551_protect_default_guide_sections.sql"));
 await db.query(`
   insert into public.feedback_reports (id, user_id, title, content, author_withdrawn)
   values

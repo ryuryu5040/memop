@@ -342,6 +342,28 @@ test("空DBの初期化SQLが完走し、公開・共有・管理者の権限を
         { content: { title: "更新した使い方" }, revision: 2, hidden_sections: ["create-map-guide"], custom_sections: customSections },
       ]);
       await db.exec("reset role");
+
+      await db.exec(`update public.how_to_use_guide
+        set content = content || '{"create-map-guide":"保存済みの見出し","createMap":"保存済みの説明"}'::jsonb`);
+      await db.exec(await readFile(new URL("../supabase/migrations/20261209033551_protect_default_guide_sections.sql", import.meta.url), "utf8"));
+      await db.exec("set role authenticated");
+      await db.query("select set_config('request.jwt.claim.sub', $1, false)", [admin]);
+      await assert.rejects(db.query(`update public.how_to_use_guide
+        set content = content || '{"create-map-guide":"見出しの変更"}'::jsonb`), { code: "42501" });
+      await assert.rejects(db.query(`update public.how_to_use_guide
+        set content = content - 'create-map-guide'`), { code: "42501" });
+      await assert.rejects(db.query(`update public.how_to_use_guide
+        set hidden_sections = array['folder-guide']`), { code: "42501" });
+      await db.exec(`update public.how_to_use_guide
+        set content = content || '{"create-map-guide:description":"更新した説明"}'::jsonb, custom_sections = '[]'`);
+      assert.deepEqual((await readSections()).rows[0].content, {
+        title: "更新した使い方",
+        "create-map-guide": "保存済みの見出し",
+        createMap: "保存済みの説明",
+        "create-map-guide:description": "更新した説明",
+      });
+      assert.deepEqual((await readSections()).rows[0].custom_sections, []);
+      await db.exec("reset role");
     });
 
     await t.test("規約の同意がログイン機能に必要で、退会は本人の有効なセッションから行える", async () => {

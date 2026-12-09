@@ -7,7 +7,7 @@ import { loginGuidePreference } from "../lib/loginGuide.js";
 import { supabase } from "../lib/supabase.js";
 import { showToast } from "../lib/toast.js";
 
-const guideColumns = "content,revision,hidden_sections,custom_sections";
+const guideColumns = "content,revision,custom_sections";
 const guideSectionClass = "rounded-2xl border border-line bg-surface p-5 sm:p-6";
 const paragraphClass = "mt-3 whitespace-pre-line break-words leading-7 text-sub";
 const listClass = "mt-3 list-disc space-y-2 pl-6 leading-7 text-sub";
@@ -99,14 +99,15 @@ function GuideDescription({ text }) {
   });
 }
 
-function GuideField({ label, value, onChange, multiline = false, disabled }) {
+function GuideField({ label, value, onChange, multiline = false, disabled, readOnly = false }) {
   const props = {
     value,
-    onChange: (event) => onChange(event.target.value),
-    className: "field mt-1",
+    onChange: readOnly ? undefined : (event) => onChange(event.target.value),
+    className: "field mt-1 read-only:bg-paper",
     maxLength: multiline ? 16000 : 100,
     required: true,
     disabled,
+    readOnly,
   };
   return (
     <label className="block text-sm font-medium text-ink">
@@ -127,10 +128,7 @@ export default function HowToUse({ currentUser, isAdmin }) {
   const hideOnLogin = currentUser?.user_metadata?.[loginGuidePreference] === true;
   const editing = Boolean(isAdmin && editor);
   const values = editing ? editor.values : { ...defaultGuideText, ...guide?.content };
-  const layout = editing ? editor : guide;
-  const visibleSections = guideSections.filter(({ id }) => !layout?.hidden_sections.includes(id));
-  const customSections = layout?.custom_sections ?? [];
-  const canRemoveSection = visibleSections.length + customSections.length > 1;
+  const customSections = (editing ? editor : guide)?.custom_sections ?? [];
 
   useEffect(() => {
     const controller = new AbortController();
@@ -183,10 +181,6 @@ export default function HowToUse({ currentUser, isAdmin }) {
     });
   }
 
-  function hideSection(id) {
-    setEditor((current) => ({ ...current, hidden_sections: [...current.hidden_sections, id] }));
-  }
-
   function updateCustomSection(id, field, value) {
     setEditor((current) => ({
       ...current,
@@ -202,7 +196,7 @@ export default function HowToUse({ currentUser, isAdmin }) {
   async function saveGuide(event) {
     event.preventDefault();
     if (!editing || saving) return;
-    const fieldIds = ["title", ...visibleSections.flatMap(({ id }) => [id, descriptionKey(id)])];
+    const fieldIds = ["title", ...guideSections.map(({ id }) => descriptionKey(id))];
     const fields = fieldIds.map((id) => [id, editor.values[id].trim()]);
     const custom = customSections.map(({ id, title, body }) => ({ id, title: title.trim(), body: body.trim() }));
     if (fields.some(([, text]) => !text) || custom.some(({ title, body }) => !title || !body)) {
@@ -215,7 +209,7 @@ export default function HowToUse({ currentUser, isAdmin }) {
     // 旧形式で保存済みの説明を基準にし、変更した説明だけを上書きする。
     const previousValues = { ...defaultGuideText, ...editor.content };
     const defaults = { ...defaultGuideText };
-    for (const { id, fields } of visibleSections) {
+    for (const { id, fields } of guideSections) {
       defaults[descriptionKey(id)] = combineGuideDescription(fields, previousValues).trim();
     }
     const content = { ...editor.content };
@@ -228,7 +222,7 @@ export default function HowToUse({ currentUser, isAdmin }) {
     }
     const { data, error } = await supabase
       .from("how_to_use_guide")
-      .update({ content, hidden_sections: editor.hidden_sections, custom_sections: custom, revision: editor.revision + 1 })
+      .update({ content, custom_sections: custom, revision: editor.revision + 1 })
       .eq("id", true)
       .eq("revision", editor.revision)
       .select(guideColumns)
@@ -286,14 +280,14 @@ export default function HowToUse({ currentUser, isAdmin }) {
         <div className="space-y-6">
           {editing ? (
             <>
-              {visibleSections.map(({ id }, index) => (
-                <EditableSection key={id} index={index} saving={saving} canRemove={canRemoveSection} onRemove={() => hideSection(id)}>
-                  <GuideField label="見出し" value={values[id]} onChange={(value) => updateField(id, value)} />
+              {guideSections.map(({ id }, index) => (
+                <EditableSection key={id} index={index} saving={saving}>
+                  <GuideField label="見出し" value={values[id]} readOnly />
                   <GuideField label="説明" value={values[descriptionKey(id)]} onChange={(value) => updateField(descriptionKey(id), value)} multiline />
                 </EditableSection>
               ))}
               {customSections.map(({ id, title, body }, index) => (
-                <EditableSection key={id} index={visibleSections.length + index} saving={saving} canRemove={canRemoveSection} onRemove={() => removeCustomSection(id)}>
+                <EditableSection key={id} index={guideSections.length + index} saving={saving} canRemove onRemove={() => removeCustomSection(id)}>
                   <GuideField label="見出し" value={title} onChange={(value) => updateCustomSection(id, "title", value)} />
                   <GuideField label="説明" value={body} onChange={(value) => updateCustomSection(id, "body", value)} multiline />
                 </EditableSection>
@@ -302,7 +296,7 @@ export default function HowToUse({ currentUser, isAdmin }) {
             </>
           ) : (
             <>
-              {visibleSections.map(({ id, icon, fields, link }) => (
+              {guideSections.map(({ id, icon, fields, link }) => (
                 <section key={id} aria-labelledby={id} className={guideSectionClass}>
                   <h2 id={id} className="break-words text-xl font-bold text-ink">
                     {icon && <span aria-hidden="true" className="mr-2">{icon}</span>}
