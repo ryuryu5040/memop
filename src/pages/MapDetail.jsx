@@ -1298,9 +1298,7 @@ export default function MapDetail({ currentUser, isAdmin, profile }) {
           kind,
           link_map_id: kind === "button" ? linkMapId : null,
           user_id: user.id,
-          // GitHubでログインしていない（メールのみの）場合は null のままにする．
-          // メールアドレスにフォールバックすると，他の閲覧者全員に生のメール
-          // アドレスが見えてしまうため．
+          // 投稿者名には連携済みの GitHub ユーザー名だけを保存する。
           creator_username: getGithubUsername(user),
           // 食べログ URL は入力したときだけ送る．空欄なら，SQL 未適用の環境でもこれまでどおり保存できる（#5）
           ...(tabelogUrl ? { tabelog_url: tabelogUrl } : {}),
