@@ -303,3 +303,24 @@ test("評価機能のオン・オフを変えられるのは作成者だけ（�
   const result = await asUser(raterA, "update public.maps set rating_enabled = false where id = $1", [ratedMap]);
   assert.equal(result.affectedRows, 0);
 });
+
+test("常時有効化は既存のマップの更新日時・評価を保ち、新規マップにも適用される", async () => {
+  const readUpdatedAt = async () => (await db.query(
+    "select updated_at::text from public.maps where id = $1",
+    [offMap],
+  )).rows[0].updated_at;
+  const previousUpdatedAt = await readUpdatedAt();
+  await db.exec(await sql("../supabase/migrations/20261202060010_always_enable_pin_ratings.sql"));
+
+  assert.equal(await readUpdatedAt(), previousUpdatedAt);
+  assert.deepEqual(await totals(pin), { sum: 4.5, count: 1 });
+  await rate(raterB, offPin, 3.0);
+  assert.deepEqual(await totals(offPin), { sum: 3, count: 1 });
+  assert.equal(await errorCode(rate(raterB, privatePin, 3.0)), "42501");
+
+  const { rows } = await asUser(owner,
+    "insert into public.maps (title, image_url, user_id, visibility) values ('新しいマップ', 'map.png', $1, 'public') returning rating_enabled",
+    [owner]);
+  assert.equal(rows[0].rating_enabled, true);
+  assert.equal(await errorCode(asUser(owner, "update public.maps set rating_enabled = false where id = $1", [offMap])), "23514");
+});

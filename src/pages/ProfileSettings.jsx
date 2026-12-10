@@ -1,11 +1,12 @@
 import { useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import AuthButton from "../components/AuthButton.jsx";
 import Loading from "../components/Loading.jsx";
 import { DEFAULT_DISPLAY_NAME } from "../lib/displayName.js";
 import { DISPLAY_NAME_MAX_LENGTH, getDisplayNameError, isDisplayNameUnavailable } from "../lib/userDisplayNames.js";
 
 export default function ProfileSettings({ currentUser, authChecked, displayNameSettings }) {
+  const { state } = useLocation();
   const { profile, reload, save } = displayNameSettings;
   const [draft, setDraft] = useState(null);
   const [fieldError, setFieldError] = useState("");
@@ -100,8 +101,8 @@ export default function ProfileSettings({ currentUser, authChecked, displayNameS
         )}
 
         <div className="mt-8">
-          <Link to="/" className="btn btn-primary">
-            戻る
+          <Link to={state?.fromGuide ? "/how-to-use" : "/"} state={state?.fromGuide ? { returnTo: state.returnTo } : null} className="btn btn-primary">
+            {state?.fromGuide ? "使い方に戻る" : "戻る"}
           </Link>
         </div>
       </section>

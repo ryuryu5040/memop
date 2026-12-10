@@ -3,7 +3,8 @@ import http from "node:http";
 import os from "node:os";
 import { readFile } from "node:fs/promises";
 import { PGlite } from "@electric-sql/pglite";
-import { createServer } from "vite";
+import { build, createServer, preview } from "vite";
+import { TERMS_VERSION } from "../src/lib/terms.js";
 
 const db = new PGlite();
 const owner = "00000000-0000-4000-8000-000000000001";
@@ -14,10 +15,13 @@ const demoEmails = {
   [viewer]: "viewer@example.test",
   [admin]: "admin@example.test",
 };
+const acceptedTerms = new Map();
 const mapA = "10000000-0000-4000-8000-000000000001";
 const mapB = "10000000-0000-4000-8000-000000000002";
 const ownMap = "10000000-0000-4000-8000-000000000003";
 const unlisted = "10000000-0000-4000-8000-000000000004";
+const publicFolder = "20000000-0000-4000-8000-000000000001";
+const unlistedFolder = "20000000-0000-4000-8000-000000000002";
 const load = (path) => readFile(new URL(path, import.meta.url), "utf8");
 await db.exec(await load("./fixtures/map-access-schema.sql"));
 await db.exec(`
@@ -36,14 +40,27 @@ await db.exec(`
     add column content text default '', add column pin_type text default 'restaurant',
     add column kind text default 'pin', add column link_map_id uuid, add column tabelog_url text,
     add column creator_username text;
-  create table public.folders (id uuid primary key default gen_random_uuid(), name text, user_id uuid, parent_folder_id uuid);
-  create table public.saved_folders (folder_id uuid, user_id uuid);
+  create table public.folders (
+    id uuid primary key default gen_random_uuid(), name text, user_id uuid, parent_folder_id uuid,
+    created_at timestamptz not null default now(), owner_withdrawn boolean not null default false
+  );
+  create table public.saved_folders (folder_id uuid, user_id uuid, primary key (folder_id,user_id));
+  create table public.folder_favorites (folder_id uuid, user_id uuid, primary key (folder_id,user_id));
   alter table public.folders enable row level security;
   create policy folders_read on public.folders for select to anon, authenticated using (true);
   create policy folders_insert on public.folders for insert to authenticated with check (user_id = (select auth.uid()));
+  create policy folders_update on public.folders for update to authenticated using (user_id = (select auth.uid()));
+  create policy folders_delete on public.folders for delete to authenticated using (user_id = (select auth.uid()));
+  create policy protected_withdrawn_folder_flag_update on public.folders as restrictive for update to authenticated
+    using (not owner_withdrawn) with check (not owner_withdrawn);
+  alter table public.saved_folders enable row level security;
+  create policy saved_folders_read on public.saved_folders for select to authenticated using (user_id = (select auth.uid()));
+  create policy saved_folders_insert on public.saved_folders for insert to authenticated with check (
+    user_id = (select auth.uid()) and exists (select 1 from public.folders where id = saved_folders.folder_id));
+  create policy saved_folders_delete on public.saved_folders for delete to authenticated using (user_id = (select auth.uid()));
   grant select on public.folders to anon, authenticated;
-  grant insert on public.folders to authenticated;
-  grant select on public.saved_folders to authenticated;
+  grant insert, update, delete on public.folders to authenticated;
+  grant select, insert, delete on public.saved_folders to authenticated;
 `);
 await db.query("insert into auth.users(id,email,is_admin) values ($1,$2,false),($3,$4,false),($5,$6,true)",
   [owner,demoEmails[owner],viewer,demoEmails[viewer],admin,demoEmails[admin]]);
@@ -128,30 +145,70 @@ await db.query(`insert into public.pin_marks(pin_id,user_id,kind)
   select pin.id,$1,mark.kind from public.pins as pin, unnest(array['want','been']) as mark(kind)
   where pin.title in ('駅前のラーメン屋','角のカフェ','豊洲駅') and (mark.kind='want' or pin.title='駅前のラーメン屋')`,[owner]);
 
+await db.exec(await load("../supabase/migrations/20261202000000_feedback_reports.sql"));
+await db.exec(await load("../supabase/migrations/20261202060146_admin_content_creator_emails.sql"));
+await db.exec("alter table public.feedback_reports add column author_withdrawn boolean not null default false");
+await db.exec(await load("../supabase/migrations/20261208055201_feedback_report_history.sql"));
+await db.exec(await load("../supabase/migrations/20261208071610_feedback_report_restore.sql"));
+await db.exec(await load("../supabase/migrations/20261209030843_editable_legal_documents.sql"));
+await db.exec(await load("../supabase/migrations/20261209031818_legal_documents_updated_on.sql"));
+await db.exec(await load("../supabase/migrations/20261202075429_editable_how_to_use.sql"));
+await db.exec(await load("../supabase/migrations/20261209032431_how_to_use_section_editor.sql"));
+await db.exec(await load("../supabase/migrations/20261209033551_protect_default_guide_sections.sql"));
+const bootstrap = await load("../docs/sql/initialize-staging.sql");
+const deleteFolder = bootstrap.match(/^CREATE OR REPLACE FUNCTION public\.delete_folder\([\s\S]*?^\$function\$;/m)[0];
+await db.exec(deleteFolder.replace("public.delete_folder", "private.delete_folder"));
+await db.exec(`
+  create function private.is_current_account_suspended() returns boolean language sql stable security definer set search_path = ''
+  as $$ select exists (select 1 from public.user_creation_restrictions where user_id = (select auth.uid())); $$;
+`);
+await db.exec(await load("../supabase/migrations/20261209035545_folder_access.sql"));
+await db.exec(`
+  create function public.rename_folder(target_folder_id uuid, expected_name text, new_name text)
+  returns jsonb language sql security invoker set search_path = ''
+  as $$ select private.rename_folder(target_folder_id, expected_name, new_name); $$;
+`);
+await db.query(`insert into public.folders (id, user_id, name, visibility, shared_role) values
+    ($1, $2, '共有のランチフォルダ', 'public', 'viewer'), ($3, $2, 'URL限定のランチフォルダ', 'unlisted', 'editor')`, [publicFolder, owner, unlistedFolder]);
+await db.query("insert into public.saved_folders (folder_id, user_id) values ($1, $2)", [publicFolder, viewer]);
+await db.query(`insert into public.maps (user_id, folder_id, title, image_url, visibility)
+  values ($1, $2, 'ランチフォルダの公開マップ', $3, 'public')`, [owner, unlistedFolder, image]);
+await db.query(`
+  insert into public.feedback_reports (id, user_id, title, content, author_withdrawn)
+  values
+    (gen_random_uuid(), $1, '作成者のサンプル報告', '報告履歴には本人にだけ表示される架空の報告です。', false),
+    (gen_random_uuid(), null, '投稿者未記録のサンプル報告', '管理者向け一覧で確認できる架空の報告です。', false),
+    (gen_random_uuid(), null, '退会した利用者のサンプル報告', '退会時にアカウントとの紐づけを外した架空の報告です。', true)
+`, [owner]);
+
 // ポートは環境変数で変えられる（すでに別の確認用サーバーが動いているときに使う）．
 const uiPort=Number(process.env.PREVIEW_UI_PORT??4179);
 const apiPort=Number(process.env.PREVIEW_API_PORT??55439);
 // --lan を付けて起動したときは，同じ Wi-Fi のスマホからも開けるようにする（npm run test:preview:lan）．
-// 待ち受けをすべての接続先（0.0.0.0）にし，画面に出す URL はこのパソコンの LAN 内のアドレスにする．
-// 架空データだけを使うので，見られても困るものは無いが，同じネットワークの人なら誰でも開ける．
+// VPN などが同時に接続されている場合は、PREVIEW_LAN_ADDRESS で待ち受けるアドレスを選べる。
 const lan=process.argv.includes("--lan");
-const lanAddress=Object.values(os.networkInterfaces()).flat()
-  .find((address)=>address?.family==="IPv4"&&!address.internal)?.address;
-if(lan&&!lanAddress)throw Error("LAN のアドレスが見つかりません。Wi-Fi につながっているか確認してください。");
-const bindHost=lan?"0.0.0.0":"127.0.0.1";
-const publicHost=lan?lanAddress:"127.0.0.1";
-const uiOrigin=`http://${publicHost}:${uiPort}`;
-const apiOrigin=`http://${publicHost}:${apiPort}`;
+const lanAddresses=Object.values(os.networkInterfaces()).flat()
+  .filter((address)=>address?.family==="IPv4"&&!address.internal).map((address)=>address.address);
+const lanAddress=process.env.PREVIEW_LAN_ADDRESS??lanAddresses[0];
+if(lan&&!lanAddresses.includes(lanAddress))throw Error("指定された LAN のアドレスが見つかりません。ネットワーク接続を確認してください。");
+const bindHost=lan?lanAddress:"127.0.0.1";
+// ホストされた確認用URLでは、画面と架空APIを同じオリジンから配信する。
+const hostedOrigin=process.env.PREVIEW_ORIGIN ? new URL(process.env.PREVIEW_ORIGIN).origin : null;
+const uiOrigin=hostedOrigin??`http://${bindHost}:${uiPort}`;
+const apiOrigin=hostedOrigin??`http://${bindHost}:${apiPort}`;
 function jwt(userId) {
   const enc=(x)=>Buffer.from(JSON.stringify(x)).toString("base64url");
   return `${enc({alg:"HS256",typ:"JWT"})}.${enc({sub:userId,aud:"authenticated",role:"authenticated",exp:Math.floor(Date.now()/1000)+3600})}.local-test-signature`;
 }
 function getUserId(req) {
-  try { return JSON.parse(Buffer.from(req.headers.authorization.split(" ")[1].split(".")[1],"base64url")).sub; }
+  try {
+    const id=JSON.parse(Buffer.from(req.headers.authorization.split(" ")[1].split(".")[1],"base64url")).sub;
+    return Object.hasOwn(demoEmails,id)?id:null;
+  }
   catch { return null; }
 }
 function user(id) { return {id,aud:"authenticated",email:demoEmails[id],app_metadata:{provider:"email"},user_metadata:{},created_at:new Date().toISOString()}; }
-const tables=new Set(["maps","pins","pin_comments","saved_maps","folders","saved_folders","pin_ratings","pin_marks","user_display_names","user_creation_restrictions"]);
+const tables=new Set(["maps","pins","pin_comments","saved_maps","folders","saved_folders","pin_ratings","pin_marks","user_display_names","user_creation_restrictions","feedback_reports","how_to_use_guide"]);
 const ident=(value)=>{if(!/^[a-z_]+$/.test(value))throw Error("invalid column");return '"'+value+'"';};
 
 const api=http.createServer(async (req,res)=>{
@@ -163,15 +220,24 @@ const api=http.createServer(async (req,res)=>{
   if(url.pathname.startsWith("/login/")||url.pathname==="/auth/v1/authorize") {
     const adminLogin=url.pathname==="/login/admin";
     const id=adminLogin?admin:url.pathname.endsWith("owner")?owner:viewer;
-    const destination=adminLogin?"/admin/users":"/";
+    const destination=hostedOrigin
+      ? (adminLogin?"/admin/feedback-reports":"/feedback/history")
+      : (adminLogin?"/admin/users":"/");
+    if(hostedOrigin && !acceptedTerms.has(id))acceptedTerms.set(id, TERMS_VERSION);
     res.writeHead(302,{Location:`${uiOrigin}${destination}#access_token=${jwt(id)}&refresh_token=fixture&expires_in=3600&token_type=bearer`});res.end();return;
   }
   const userId=getUserId(req);
   if(url.pathname==="/auth/v1/user") {res.setHeader("Content-Type","application/json");res.end(JSON.stringify(user(userId)));return;}
   if(url.pathname==="/auth/v1/logout") {res.end("{}");return;}
+  if(url.pathname==="/preview"&&hostedOrigin) {
+    res.setHeader("Content-Type","text/html; charset=utf-8");
+    res.end(`<!doctype html><html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>めもっぷ #69 動作確認</title><style>body{font:1rem/1.6 system-ui,sans-serif;margin:24px auto;padding:0 16px;max-width:32rem}a{display:block;padding:12px;border:1px solid #bbb;border-radius:8px}</style><h1>めもっぷ #69 動作確認</h1><p>架空のアカウントで報告履歴と管理画面を確認できます。</p><p><a href="/login/viewer">一般ユーザーAで確認する</a></p><p><a href="/login/owner">一般ユーザーBで確認する</a></p><p><a href="/login/admin">管理者で確認する</a></p></html>`);
+    return;
+  }
   if(url.pathname==="/") {
     const share=(await db.query("select token from private.map_share_tokens where map_id=$1",[unlisted])).rows[0].token;
-    res.setHeader("Content-Type","text/html; charset=utf-8");res.end(`<h1>ローカル動作確認</h1><a href="${uiOrigin}">未ログインのTOP</a><p><a href="/login/viewer">閲覧ユーザーでログイン</a></p><p><a href="/login/owner">作成者でログイン</a></p><p><a href="/login/admin">管理者でログイン</a></p><p><a href="${uiOrigin}/maps/${unlisted}?share=${share}">URL限定公開の共有リンク</a></p>`);return;
+    const folderShare=(await db.query("select token from private.folder_share_tokens where folder_id=$1",[unlistedFolder])).rows[0].token;
+    res.setHeader("Content-Type","text/html; charset=utf-8");res.end(`<meta name="viewport" content="width=device-width, initial-scale=1"><h1>ローカル動作確認</h1><a href="${uiOrigin}">めもっぷを開く</a><p><a href="/login/viewer">閲覧ユーザーでログイン</a></p><p><a href="/login/owner">作成者でログイン</a></p><p><a href="/login/admin">管理者でログイン</a></p><p><a href="${uiOrigin}/maps/${unlisted}?share=${share}">URL限定マップの共有リンク</a></p><p><a href="${uiOrigin}/folders/${unlistedFolder}?share=${folderShare}">URL限定フォルダの共有リンク</a></p>`);return;
   }
   let body="";for await(const chunk of req)body+=chunk;
   const data=body?JSON.parse(body):{};
@@ -182,7 +248,29 @@ const api=http.createServer(async (req,res)=>{
       await tx.query("select set_config('request.headers',$1,true)",[JSON.stringify(req.headers)]);
       if(url.pathname.startsWith("/rest/v1/rpc/")) {
         const name=url.pathname.split("/").pop();
+        if (["get_legal_documents", "account_access_state", "accept_terms", "save_legal_document"].includes(name)) {
+          const documents = (await tx.query("select public.get_legal_documents() as value")).rows[0].value;
+          if (name === "get_legal_documents") return documents;
+          const acceptedVersion = acceptedTerms.get(userId);
+          const accepted = acceptedVersion === documents.version;
+          if (name === "account_access_state") return {
+            accepted,
+            termsUpdated: Boolean(acceptedVersion && !accepted),
+            termsVersion: documents.version,
+            deletePosts: null,
+          };
+          if (name === "accept_terms") {
+            if (!userId || data.terms_version !== documents.version) throw Error("invalid terms acceptance");
+            acceptedTerms.set(userId, documents.version);
+            return null;
+          }
+          if (!accepted) throw Error("terms acceptance required");
+          return (await tx.query("select public.save_legal_document($1,$2,$3::jsonb) as value",
+            [data.document_kind, data.expected_revision, JSON.stringify(data.sections)])).rows[0].value;
+        }
         if(name==="is_map_admin")return (await tx.query("select public.is_map_admin() value")).rows[0].value;
+        if(name==="admin_content_creator_emails")return (await tx.query(
+          "select * from public.admin_content_creator_emails($1::uuid[])", [data.target_user_ids])).rows;
         if(name==="admin_list_users")return (await tx.query(
           "select * from public.admin_list_users($1,$2)", [data.page_offset,data.page_limit])).rows;
         if(name==="admin_list_users_at_user")return (await tx.query(
@@ -193,6 +281,14 @@ const api=http.createServer(async (req,res)=>{
         }
         if(name==="accept_map_share_link")return (await tx.query("select public.accept_map_share_link($1,$2) value",[data.target_map_id,data.share_token])).rows[0].value;
         if(name==="get_map_share_token")return (await tx.query("select public.get_map_share_token($1) value",[data.target_map_id])).rows[0].value;
+        if(name==="get_folder_share_token")return (await tx.query("select public.get_folder_share_token($1) value",[data.target_folder_id])).rows[0].value;
+        if(name==="can_edit_folder")return (await tx.query("select public.can_edit_folder($1) value",[data.target_folder_id])).rows[0].value;
+        if(name==="refresh_saved_folder_share") {
+          await tx.query("select public.refresh_saved_folder_share($1,$2)", [data.target_folder_id,data.supplied_token]);
+          return null;
+        }
+        if(name==="rename_folder")return (await tx.query("select public.rename_folder($1,$2,$3) value",[data.target_folder_id,data.expected_name,data.new_name])).rows[0].value;
+        if(name==="delete_folder")return (await tx.query("select public.delete_folder($1,$2) value",[data.target_folder_id,data.expected_parent_folder_id])).rows[0].value;
         return [];
       }
       const table=url.pathname.split("/").pop();if(!tables.has(table))throw Error("unknown table");
@@ -201,6 +297,16 @@ const api=http.createServer(async (req,res)=>{
       for(const [key,filter] of url.searchParams) {
         if(["select","order","limit","offset","on_conflict"].includes(key))continue;
         if(key==="or") {
+          const cursor=filter.match(/^\(created_at\.lt\.([^,]+),and\(created_at\.eq\.\1,id\.lt\.([^,)]+)\)\)$/);
+          if(table==="feedback_reports"&&cursor) {
+            conditions.push(`(created_at,id)<(${val(cursor[1])},${val(cursor[2])})`);
+            continue;
+          }
+          const editableFolders=filter.match(/^\(user_id\.eq\.([^,]+),shared_role\.eq\.editor\)$/);
+          if(table==="folders"&&editableFolders) {
+            conditions.push(`(user_id=${val(editableFolders[1])} or shared_role='editor')`);
+            continue;
+          }
           const ownOrUnowned=filter.match(/^\(user_id\.eq\.([^,]+),user_id\.is\.null\)$/);
           if(ownOrUnowned) { conditions.push(`(user_id=${val(ownOrUnowned[1])} or user_id is null)`); continue; }
           const match=filter.match(/^\(user_id\.eq\.([^,]+),id\.in\.\(([^)]+)\)\)$/);
@@ -248,11 +354,24 @@ const api=http.createServer(async (req,res)=>{
     res.writeHead(400,{"Content-Type":"application/json"});res.end(JSON.stringify({code:error.code??"test_api",message:error.message}));
   }
 });
-api.listen(apiPort,bindHost);
+api.listen(apiPort,hostedOrigin?"127.0.0.1":bindHost);
 process.env.VITE_SUPABASE_URL=apiOrigin;
 process.env.VITE_SUPABASE_PUBLISHABLE_KEY="sb_publishable_local_fixture";
-const vite=await createServer({server:{host:bindHost,port:uiPort,strictPort:true}});
-await vite.listen();
-console.log(`動作確認UI: ${uiOrigin}\n架空のユーザー・共有リンク（最初にここを開く）: ${apiOrigin}`);
+let vite;
+if(hostedOrigin) {
+  const apiTarget=`http://127.0.0.1:${apiPort}`;
+  await build();
+  vite=await preview({preview:{
+    host:"0.0.0.0",
+    port:uiPort,
+    strictPort:true,
+    allowedHosts:[new URL(hostedOrigin).hostname],
+    proxy:{"^/(preview$|login/|auth/v1/|rest/v1/)":apiTarget},
+  }});
+} else {
+  vite=await createServer({server:{host:bindHost,port:uiPort,strictPort:true}});
+  await vite.listen();
+}
+console.log(`動作確認UI: ${uiOrigin}\n架空のユーザー・共有リンク（最初にここを開く）: ${hostedOrigin?`${uiOrigin}/preview`:apiOrigin}`);
 async function close(){await vite.close();await new Promise(resolve=>api.close(resolve));await db.close();process.exit();}
 process.on("SIGINT",close);process.on("SIGTERM",close);

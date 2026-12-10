@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import AuthButton from "../components/AuthButton.jsx";
 import Loading from "../components/Loading.jsx";
 import { supabase } from "../lib/supabase.js";
@@ -68,9 +68,15 @@ export default function FeedbackReport({ currentUser, authChecked }) {
   return (
     <div className="h-full overflow-auto px-4 py-8 sm:py-12">
       <section className="mx-auto w-full max-w-lg" aria-labelledby="feedback-heading">
-        <h1 id="feedback-heading" className="text-xl font-bold text-ink sm:text-2xl">要望・不具合報告</h1>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h1 id="feedback-heading" className="text-lg font-bold text-ink sm:text-2xl">要望・不具合報告</h1>
+          {currentUser && (
+            <Link to="/feedback/history" className="btn">自分の報告履歴</Link>
+          )}
+        </div>
         {currentUser ? (
           <form className="mt-6 space-y-4" onSubmit={handleSubmit}>
+            <p className="text-sm text-sub">報告内容と送信者のメールアドレスは、管理者が確認します。</p>
             <div>
               <label htmlFor="feedback-title" className="label">タイトル</label>
               <input

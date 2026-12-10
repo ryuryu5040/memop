@@ -1,0 +1,153 @@
+import { withdrawalPolicy } from "./withdrawalPolicy.js";
+
+export const guideSections = [
+  {
+    id: "display-name-guide",
+    title: "ユーザー名を設定する",
+    fields: [
+      { id: "displayName", label: "説明", text: "投稿する前に、めもっぷで使う名前を設定しましょう。あとからメニューのユーザー名を選んで変更できます。" },
+    ],
+    link: { to: "/settings/profile", label: "ユーザー名の設定へ", className: "btn mt-4" },
+  },
+  {
+    id: "posting-guidelines",
+    title: "投稿時の注意事項",
+    icon: "⚠️",
+    fields: [
+      {
+        id: "postingRules",
+        label: "注意事項（1行につき1項目）",
+        list: true,
+        text: [
+          "個人情報や個人が特定されるような情報を記載・投稿しないでください。",
+          "思いやりをもって使いましょう。",
+          "個人情報や不適切な内容など、利用ルールに反する投稿は、管理者が削除する場合があります。",
+          "写真・地図画像・口コミなどを、他のサイトから無断で転載しないでください。他のサイト等の情報や素材を使用する場合は、利用条件を確認し、認められた範囲・方法で使用してください。",
+        ].join("\n"),
+      },
+      {
+        id: "feedback",
+        label: "問題のある投稿や不具合の報告方法",
+        text: "問題のある投稿や不具合を見つけた場合は、ログインして要望・不具合報告から運営担当者へご連絡ください。",
+      },
+    ],
+  },
+  {
+    id: "save-public-map-guide",
+    title: "公開マップ・フォルダをマイマップに保存する",
+    fields: [
+      { id: "saveMap", label: "説明", text: "ログインした状態で「公開マップ・フォルダ」を開き、使いたいマップやフォルダの「マイマップに保存」を押します。保存したマップやフォルダは、ホームの「マイマップ」から開けます。" },
+    ],
+    link: { to: "/public-maps", label: "公開マップ・フォルダを開く", className: "btn btn-primary mt-4" },
+  },
+  {
+    id: "create-map-guide",
+    title: "地図を作成する",
+    fields: [
+      { id: "createMap", label: "説明", text: "地図の作成にはログインが必要です。「新しいマップ」ボタン（スマホでは「＋マップ」）からマップの新規作成ができます。" },
+    ],
+  },
+  {
+    id: "folder-guide",
+    title: "フォルダでマップを整理する",
+    fields: [
+      {
+        id: "createFolder",
+        label: "フォルダの作成",
+        text: "ログインして、ホームまたは編集できるフォルダの中で「＋ フォルダ」を押します。名前と公開範囲を選んで「作成」を押すと、今開いている場所にフォルダができます。初期値は非公開です。",
+      },
+      {
+        id: "moveMapToFolder",
+        label: "作成済みのマップを移動する方法",
+        text: "ホームの「マイマップ」で、自分が作成したマップの「⋮」メニューから「フォルダへ移動」を選びます。「マップを移動」で移動先を選び、「移動」を押します。",
+      },
+      {
+        id: "folderDestinations",
+        label: "選べる移動先",
+        text: "移動先には、自分で作ったフォルダと編集できる共有フォルダが表示されます。フォルダからマップを出すときは「ホーム（フォルダに入れない）」を選びます。",
+      },
+      {
+        id: "folderSharing",
+        label: "フォルダの公開と共有",
+        text: "フォルダの「⋮」から「フォルダ設定」を開き、公開範囲を変更できます。公開・URL限定公開のフォルダでは、ほかのユーザーの権限をまとめて「閲覧者」または「編集者」に設定できます。中のマップや子フォルダには、それぞれの公開範囲が適用されます。",
+      },
+      {
+        id: "deleteFolder",
+        label: "フォルダの削除と中身の移動先",
+        text: "自分が作成したフォルダの「⋮」メニューで「削除」を選び、確認画面で中身の移動先を確認します。フォルダを削除すると、直下のマップと子フォルダは親フォルダへ移動します。親フォルダがなければホームへ移動します。",
+      },
+    ],
+  },
+  {
+    id: "share-map-guide",
+    title: "地図の共有設定",
+    fields: [
+      { id: "shareIntro", label: "公開範囲の説明", text: "地図の公開範囲を設定して、共有用のURLをコピーします。公開範囲は、以下の3種類から選択できます。" },
+      { id: "publicMap", label: "公開", text: "公開マップ一覧に掲載され、ログインせずに誰でも閲覧できます。" },
+      { id: "unlistedMap", label: "URL限定公開", text: "公開マップ一覧には掲載されず、共有URLを知っている人が閲覧できます。" },
+      { id: "privateMap", label: "非公開", text: "作成者と管理者だけが閲覧できます。" },
+      { id: "shareInstructions", label: "共有の手順", text: "地図を共有したい場合は、公開範囲を「公開」または「URL限定公開」に設定し、共有URLを相手に送ります。" },
+    ],
+  },
+  {
+    id: "add-pin-guide",
+    title: "ピンを追加してメモを残す",
+    fields: [
+      { id: "addPin", label: "説明", text: "地図上の記録したい場所をクリックまたはタップしてピンを追加します。タイトルとお店の情報を入力して、保存しましょう。" },
+    ],
+  },
+  {
+    id: "map-navigation-guide",
+    title: "マップ移動ボタンについて",
+    fields: [
+      { id: "createNavigation", label: "作成手順", text: "地図上でボタンを置きたい場所をクリックまたはタップし、ピンの追加画面で「マップ移動」を選びます。ボタンの名前を入力し、移動先のマップを選んで保存します。" },
+      { id: "chooseDestination", label: "選べる移動先", text: "移動先は、自分で作成したマップやマイマップに保存したマップのうち、閲覧できる公開・URL限定公開マップから選べます。他の人の公開マップを選ぶには、「マイマップに保存」を押してください。" },
+      { id: "useNavigation", label: "移動ボタンの使い方", text: "地図上のマップ移動ボタンをダブルクリックすると、設定したマップへ直接移動できます。スマホでは、ボタンをタップして詳細を開き、「（マップ名）へ移動」を押します。" },
+    ],
+  },
+  {
+    id: "account-withdrawal-guide",
+    title: "退会する",
+    fields: [
+      {
+        id: "withdrawalSteps",
+        label: "退会画面への行き方と手順（1行につき1項目）",
+        list: true,
+        text: [
+          "ログインして、右上のメニューから「退会する」を選びます。",
+          "「確認へ進む」を押し、削除される内容と残る内容を確認します。",
+          "確認画面で「退会する」を押します。退会が完了するとログアウトします。",
+        ].join("\n"),
+      },
+      {
+        id: "withdrawalAccountData",
+        label: "削除されるアカウント情報",
+        text: withdrawalPolicy.account,
+      },
+      {
+        id: "withdrawalKeepPosts",
+        label: "残るマップ・ピン・フォルダ",
+        text: `${withdrawalPolicy.retainedMapsAndPins}残るマップ・ピン・フォルダは運営担当が管理します。`,
+      },
+      {
+        id: "withdrawalDeletePosts",
+        label: "削除されるマップ",
+        text: withdrawalPolicy.deletedMaps,
+      },
+      {
+        id: "withdrawalCommentsAndReports",
+        label: "コメントと不具合報告",
+        text: `${withdrawalPolicy.comments}${withdrawalPolicy.retainedData}`,
+      },
+    ],
+    link: { to: "/settings/withdraw", label: "退会画面を開く", className: "btn mt-4" },
+  },
+];
+
+export const defaultGuideText = { title: "めもっぷの使い方" };
+for (const section of guideSections) {
+  defaultGuideText[section.id] = section.title;
+  for (const field of section.fields) {
+    defaultGuideText[field.id] = field.text;
+  }
+}

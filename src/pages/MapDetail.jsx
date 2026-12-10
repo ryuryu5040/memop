@@ -7,6 +7,7 @@ import { Link, useLocation, useNavigate, useParams, useSearchParams } from "reac
 import { supabase } from "../lib/supabase";
 import { canManageContent } from "../lib/mapAccess";
 import { getCurrentMapShare } from "../lib/mapShareAccess";
+import { folderHref } from "../lib/folderShareAccess.js";
 import { getMapShareUrl } from "../lib/mapShareLinks";
 import Loading from "../components/Loading";
 import ErrorMessage from "../components/ErrorMessage";
@@ -106,6 +107,7 @@ export default function MapDetail({ currentUser, isAdmin, profile }) {
   const { id } = useParams();
   const navigate = useNavigate();
   const location = useLocation();
+  const folderShare = location.state?.folderShare;
   const [searchParams, setSearchParams] = useSearchParams();
   const requestedPinId = searchParams.get("pin");
   const requestedCommentId = searchParams.get("comment");
@@ -178,15 +180,16 @@ export default function MapDetail({ currentUser, isAdmin, profile }) {
   const isTileMapOpen = Boolean(map) && isTileMap(map);
   const addressPinSetup = map && !isTileMapOpen ? getAddressPinSetup(map) : { ok: false };
   const canPlaceByAddress = Boolean(currentUser) && (isTileMapOpen || addressPinSetup.ok) && !landmarkSettings;
+  const compactToolbarButton = canPlaceByAddress
+    ? "max-[440px]:gap-1 max-[440px]:px-2 max-[440px]:[&>svg]:hidden max-[320px]:px-1 max-[320px]:text-xs"
+    : "";
   // 設定のメニューは，画像のマップの作成者・管理者に，SQL を適用済みのときだけ出す
   const canEditAddressPins = canEditMap && map && !isTileMap(map) && hasAddressPinColumns(map);
   // ピンの星評価（#47）．評価機能のオン・オフは，作成者・管理者に，SQL を適用済みのときだけ出す
   const ratingEnabled = isRatingEnabled(map);
-  const canEditRatings = Boolean(canEditMap && map && "rating_enabled" in map);
   // 自分が付けた評価（ピンの id → 点数）．ほかの人の評価は DB から読めないので，ここには自分の分だけが入る
   const [myRatings, setMyRatings] = useState(() => new Map());
   const [ratingSavingPinId, setRatingSavingPinId] = useState(null);
-  const [savingRatingSetting, setSavingRatingSetting] = useState(false);
   // 自分で評価を保存した回数．読み込み中に保存したら，その読み込み結果は古いので捨てて読み直す
   const ratingWriteCountRef = useRef(0);
   const [ratingsReloadToken, setRatingsReloadToken] = useState(0);
@@ -939,7 +942,7 @@ export default function MapDetail({ currentUser, isAdmin, profile }) {
     if (requireCandidate && target.user_id !== currentUserId) {
       const { data: saved, error: saveError } = await supabase.from("saved_maps").select("map_id")
         .eq("user_id", currentUserId).eq("map_id", linkMapId).maybeSingle();
-      if (saveError || !saved) { setPinError("移動先には自分が作成したマップか、保存済みのマップを選んでください。"); return false; }
+      if (saveError || !saved) { setPinError("移動先には自分が作成したマップか、マイマップに保存したマップを選んでください。"); return false; }
     }
     return true;
   }
@@ -952,7 +955,7 @@ export default function MapDetail({ currentUser, isAdmin, profile }) {
     // window.open は非同期処理（Supabase問い合わせ）の後に呼ぶと，
     // ユーザー操作起因のポップアップと認識されずブラウザにブロックされる
     // ことがある（特にSafari）．同じタブ内でのSPA遷移にしておけばその心配がない．
-    navigate(`/maps/${linkMapId}`);
+    navigate(`/maps/${linkMapId}`, { state: folderShare ? { folderShare } : null });
   }
 
   function closePanel() {
@@ -969,7 +972,7 @@ export default function MapDetail({ currentUser, isAdmin, profile }) {
     // 対象コメントへの指定だけを外し、ピンは開いたままにする。
     const nextParams = new URLSearchParams(searchParams);
     nextParams.delete("comment");
-    setSearchParams(nextParams, { replace: true });
+    setSearchParams(nextParams, { replace: true, state: location.state });
   }
 
   // コピー処理を追加
@@ -1265,40 +1268,6 @@ export default function MapDetail({ currentUser, isAdmin, profile }) {
     }
   }
 
-  /** マップの評価機能をオン・オフする（作成者・管理者だけ） */
-  async function handleToggleRatingEnabled() {
-    if (!canEditRatings || savingRatingSetting) return;
-    const nextEnabled = !ratingEnabled;
-
-    setSavingRatingSetting(true);
-    try {
-      const { data: updated, error: updateError } = await supabase
-        .from("maps")
-        .update({ rating_enabled: nextEnabled })
-        .eq("id", id)
-        .select()
-        .maybeSingle();
-
-      if (updateError || !updated) {
-        console.error("評価機能の切り替えに失敗", updateError);
-        showToast(isPinRatingUnavailableError(updateError)
-          ? PIN_RATING_UNAVAILABLE_MESSAGE
-          : "評価機能を切り替えられませんでした。", { tone: "error" });
-        return;
-      }
-
-      setMap(updated);
-      showToast(nextEnabled
-        ? "このマップでピンの評価を使えるようにしました。"
-        : "このマップでピンの評価を使わないようにしました。これまでの評価は残ります。");
-    } catch (e) {
-      console.error("評価機能の切り替え中に予期しないエラー", e);
-      showToast(`予期しないエラーが発生しました。${e?.message ?? e}`, { tone: "error" });
-    } finally {
-      setSavingRatingSetting(false);
-    }
-  }
-
   async function handleSavePin({ title, content, pinType, category = null, subcategory = null, kind, linkMapId, tabelogUrl = null, rating = null, priceRange = null, tags = [] }) {
     if (savingPin || !selectedPin) return;
 
@@ -1329,9 +1298,7 @@ export default function MapDetail({ currentUser, isAdmin, profile }) {
           kind,
           link_map_id: kind === "button" ? linkMapId : null,
           user_id: user.id,
-          // GitHubでログインしていない（メールのみの）場合は null のままにする．
-          // メールアドレスにフォールバックすると，他の閲覧者全員に生のメール
-          // アドレスが見えてしまうため．
+          // 投稿者名には連携済みの GitHub ユーザー名だけを保存する。
           creator_username: getGithubUsername(user),
           // 食べログ URL は入力したときだけ送る．空欄なら，SQL 未適用の環境でもこれまでどおり保存できる（#5）
           ...(tabelogUrl ? { tabelog_url: tabelogUrl } : {}),
@@ -1537,13 +1504,14 @@ export default function MapDetail({ currentUser, isAdmin, profile }) {
     );
   }
 
-  const backHref = map.folder_id
-    ? `/folders/${map.folder_id}`
-    : "/";
+  const canReturnToFolder = map.folder_id && (
+    folderShare?.folderId === map.folder_id || breadcrumb.some((folder) => folder.id === map.folder_id)
+  );
+  const backHref = canReturnToFolder ? folderHref(map.folder_id, folderShare) : "/";
 
-  const backLabel = map.folder_id
+  const backLabel = canReturnToFolder
     ? "フォルダに戻る"
-    : "マップ一覧に戻る";
+    : currentUser ? "マイマップに戻る" : "ホームに戻る";
 
   const folderById = new Map(
     mapOptionFolders.map((folder) => [folder.id, folder]),
@@ -1667,6 +1635,7 @@ export default function MapDetail({ currentUser, isAdmin, profile }) {
                   <h2 className="min-w-0 truncate text-base font-bold text-ink sm:text-lg">
                     {map.title}
                   </h2>
+                  {map.user_id === null && <span className="shrink-0 text-xs text-sub">作成者は退会済み</span>}
 
                   {/* 公開範囲バッジ．スマホではタイトルの幅を確保するため，下の説明の行に出す */}
                   <span className={`tag max-sm:hidden ${map.is_public ? "" : "tag-private"}`}>
@@ -1688,11 +1657,6 @@ export default function MapDetail({ currentUser, isAdmin, profile }) {
                   </button>
                 )}
 
-                {/*
-                  お気に入り（ハート）と，他の人のマップだけ自分の一覧への保存（しおり）．
-                  どちらも一覧のカードと同じアイコンで，
-                  押すたびに保存と解除が切り替わる（保存済みは塗りつぶし）．自分のマップでは何も表示されない．
-                */}
                 {currentUser && (
                   <button
                     type="button"
@@ -1705,16 +1669,6 @@ export default function MapDetail({ currentUser, isAdmin, profile }) {
                   >
                     <Icon name="heart" filled={Boolean(isFavorited)} className="size-5" />
                   </button>
-                )}
-
-                {currentUser && (
-                  <SaveToMyListButton
-                    itemType="map"
-                    itemId={map.id}
-                    ownerId={map.user_id}
-                    currentUser={currentUser}
-                    variant="icon"
-                  />
                 )}
 
                 <ThreeDotMenu
@@ -1735,7 +1689,7 @@ export default function MapDetail({ currentUser, isAdmin, profile }) {
                         startEditingMap();
                       }}
                     >
-                      編集
+                      マップの編集
                     </MenuItem>
                   )}
 
@@ -1747,22 +1701,16 @@ export default function MapDetail({ currentUser, isAdmin, profile }) {
                         openLandmarkSettings();
                       }}
                     >
-                      住所からピンを置く設定
+                      住所からピンを置く
                     </MenuItem>
                   )}
 
-                  {canEditRatings && (
-                    <MenuItem
-                      icon={ratingEnabled ? "close" : "check"}
-                      disabled={savingRatingSetting}
-                      onClick={() => {
-                        setMapMenuOpen(false);
-                        handleToggleRatingEnabled();
-                      }}
-                    >
-                      {ratingEnabled ? "ピンの評価を使わない" : "ピンの評価を使う"}
-                    </MenuItem>
-                  )}
+                  <MenuItem onClick={() => {
+                    setMapMenuOpen(false);
+                    navigate("/how-to-use", { state: { returnTo: `${location.pathname}${location.search}` } });
+                  }}>
+                    めもっぷの使い方
+                  </MenuItem>
 
                   {canEditMap && (
                     <MenuItem
@@ -1794,7 +1742,12 @@ export default function MapDetail({ currentUser, isAdmin, profile }) {
                   {getMapVisibilityLabel(map)}
                 </span>
                 {map.description && (
-                  <p className="line-clamp-1 min-w-0 break-words text-xs text-sub sm:line-clamp-2 sm:text-sm">{map.description}</p>
+                  <p className="line-clamp-1 min-w-0 flex-1 break-words text-xs text-sub sm:line-clamp-2 sm:text-sm">{map.description}</p>
+                )}
+                {currentUser && map.user_id !== currentUser.id && (
+                  <div className="ml-auto shrink-0">
+                    <SaveToMyListButton itemType="map" itemId={map.id} ownerId={map.user_id} currentUser={currentUser} />
+                  </div>
                 )}
               </div>
 
@@ -1812,7 +1765,7 @@ export default function MapDetail({ currentUser, isAdmin, profile }) {
             地図の上に重ねる操作．左に絞り込み，右にピン一覧．
             狭い画面で両方開くと重なるので，片方を開いたらもう片方は閉じる．
           */}
-          <div className={`pointer-events-none absolute inset-x-3 top-3 z-30 items-start justify-between gap-2 ${selectedPin ? "hidden sm:flex" : "flex"}`}>
+          <div className={`pointer-events-none absolute inset-x-3 top-3 z-30 items-start justify-between gap-2 max-[440px]:gap-1 ${selectedPin ? "hidden sm:flex" : "flex"}`}>
             <button
               type="button"
               onClick={() => {
@@ -1822,7 +1775,7 @@ export default function MapDetail({ currentUser, isAdmin, profile }) {
               }}
               aria-expanded={filtersOpen}
               aria-controls="map-filters"
-              className={`btn pointer-events-auto shadow-sm ${filtersOpen ? "border-ink" : ""}`}
+              className={`btn pointer-events-auto shadow-sm ${compactToolbarButton} ${filtersOpen ? "border-ink" : ""}`}
             >
               <Icon name="filter" />
               絞り込み
@@ -1833,7 +1786,7 @@ export default function MapDetail({ currentUser, isAdmin, profile }) {
               )}
             </button>
 
-            <div className="flex items-start gap-2">
+            <div className="flex items-start gap-2 max-[440px]:gap-1">
               {/* 住所からピンを置く（#25）．地図のマップと，有効にしてある画像のマップで，ログインしているときだけ出す */}
               {canPlaceByAddress && (
                 <button
@@ -1846,7 +1799,7 @@ export default function MapDetail({ currentUser, isAdmin, profile }) {
                     setIsEditingPin(false);
                   }}
                   aria-expanded={addressPlacerOpen}
-                  className={`btn pointer-events-auto shadow-sm ${addressPlacerOpen ? "border-ink" : ""}`}
+                  className={`btn pointer-events-auto shadow-sm ${compactToolbarButton} ${addressPlacerOpen ? "border-ink" : ""}`}
                 >
                   <Icon name="search" />
                   住所から置く
@@ -1862,7 +1815,7 @@ export default function MapDetail({ currentUser, isAdmin, profile }) {
                 }}
                 aria-expanded={isPinListOpen}
                 aria-controls="map-pin-list"
-                className={`btn pointer-events-auto shadow-sm ${isPinListOpen ? "border-ink" : ""}`}
+                className={`btn pointer-events-auto shadow-sm ${compactToolbarButton} ${canPlaceByAddress ? "max-[320px]:flex-col max-[320px]:gap-0" : ""} ${isPinListOpen ? "border-ink" : ""}`}
               >
                 <Icon name="list" />
                 ピン
@@ -1954,10 +1907,10 @@ export default function MapDetail({ currentUser, isAdmin, profile }) {
               </div>
 
               {/* カテゴリ（何の場所か）．このマップで使われているものだけを出す． */}
-              {(usedCategories.length > 0 || categoryFilterActive) && (
-                <div>
+              {placePins.length > 0 && (
+                <div role="group" aria-labelledby="filter-category-label">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-bold text-sub">
+                    <span id="filter-category-label" className="text-xs font-bold text-sub">
                       表示するカテゴリ
                     </span>
                     <span className="flex items-center text-xs">
@@ -1967,6 +1920,16 @@ export default function MapDetail({ currentUser, isAdmin, profile }) {
                         className="rounded px-2 py-2 text-accent-strong hover:underline"
                       >
                         すべて表示
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setHiddenCategoryKeys(new Set([
+                          ...PIN_CATEGORIES.map((category) => category.value),
+                          NO_CATEGORY_FILTER,
+                        ]))}
+                        className="rounded px-2 py-2 text-accent-strong hover:underline"
+                      >
+                        すべて隠す
                       </button>
                     </span>
                   </div>
@@ -2309,6 +2272,7 @@ export default function MapDetail({ currentUser, isAdmin, profile }) {
                   <li key={sibling.id}>
                     <Link
                       to={`/maps/${sibling.id}`}
+                      state={folderShare ? { folderShare } : undefined}
                       aria-current={isActive ? "page" : undefined}
                       className={`flex min-h-11 items-center justify-between gap-2 rounded-lg px-2 text-sm sm:min-h-9 ${isActive
                         ? "bg-ink/5 font-bold text-ink"
