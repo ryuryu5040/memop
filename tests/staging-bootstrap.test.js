@@ -844,6 +844,64 @@ test("空DBの初期化SQLが完走し、公開・共有・管理者の権限を
       assert.equal((await db.query("select parent_folder_id from public.folders where id = $1", [added.id])).rows[0].parent_folder_id, null);
       await db.exec("reset role");
     });
+
+    await t.test("投稿者名から外部プロフィールの名前を除き、著者と本文を保持する", async () => {
+      await db.exec("select set_config('request.jwt.claim.sub', '', false)");
+      const addPin = async (author, creatorName, title) => (await db.query(
+        `insert into public.pins (map_id, user_id, title, creator_username, x, y)
+         values ($1, $2, $3, $4, .5, .5) returning id, title, creator_username, user_id`,
+        [publicMap, author, title, creatorName],
+      )).rows[0];
+      const addComment = async (pinId, author, creatorName) => (await db.query(
+        `insert into public.pin_comments (pin_id, user_id, content, creator_username)
+         values ($1, $2, 'コメント本文', $3) returning id, content, creator_username, user_id`,
+        [pinId, author, creatorName],
+      )).rows[0];
+      const googlePin = await addPin(visitor, "Google Only", "Google利用者の投稿");
+      const dualProviderPin = await addPin(owner, "Sample Google", "複数ログイン手段のある利用者の投稿");
+      const githubPin = await addPin(owner, "@Sample-Github", "GitHub利用者の投稿");
+      const oldComment = await addComment(googlePin.id, visitor, "Google Only");
+      const githubComment = await addComment(githubPin.id, owner, "sample-github");
+
+      await db.exec(await readFile(
+        new URL("../supabase/migrations/20261210063840_protect_post_creator_names.sql", import.meta.url), "utf8",
+      ));
+      const asUser = async (userId) => {
+        await db.exec("reset role");
+        const { rows: [{ id: sessionId }] } = await db.query("insert into auth.sessions (user_id) values ($1) returning id", [userId]);
+        await db.query("select set_config('request.jwt.claim.sub', $1, false), set_config('request.jwt.claims', $2, false)",
+          [userId, JSON.stringify({ session_id: sessionId })]);
+        await db.exec("set role authenticated");
+      };
+
+      await asUser(visitor);
+      const newPin = await addPin(visitor, "Google Only", "旧画面からの新規投稿");
+      assert.equal(newPin.creator_username, null);
+      const newComment = await addComment(newPin.id, visitor, "Google Only");
+      assert.equal(newComment.creator_username, null);
+      await asUser(owner);
+      assert.equal((await addPin(owner, "sample-github", "連携済みGitHubユーザー名")).creator_username, "sample-github");
+      assert.equal((await addPin(owner, "Sample Google", "複数ログイン手段のある利用者の新規投稿")).creator_username, null);
+      await assert.rejects(db.query("update public.pins set user_id = $1, creator_username = null where id = $2", [visitor, githubPin.id]), {
+        code: "23514",
+      });
+      await db.exec("reset role; set role anon");
+      await db.exec("select set_config('request.jwt.claim.sub', '', false)");
+      for (const pin of [googlePin, dualProviderPin, githubPin]) {
+        const { rows } = await db.query("select id, title, creator_username, user_id from public.pins where id = $1", [pin.id]);
+        assert.deepEqual(rows, [{ ...pin, creator_username: pin.id === githubPin.id ? githubPin.creator_username : null }]);
+      }
+      for (const comment of [oldComment, githubComment]) {
+        const { rows } = await db.query("select id, content, creator_username, user_id from public.pin_comments where id = $1", [comment.id]);
+        assert.deepEqual(rows, [{ ...comment, creator_username: comment.id === githubComment.id ? githubComment.creator_username : null }]);
+      }
+      await assert.rejects(
+        db.query("select private.is_github_creator_name($1, 'sample-github')", [owner]), { code: "42501" },
+      );
+      await db.exec("reset role");
+      assert.deepEqual((await db.query("select display_name from public.user_display_names where user_id = $1", [owner])).rows,
+        [{ display_name: "めもっぷの名前" }]);
+    });
   } finally {
     await db.close();
   }
