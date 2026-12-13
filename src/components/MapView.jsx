@@ -13,7 +13,7 @@ import { scrollBehavior } from "../lib/motion.js";
  *   map        maps テーブルの1行．{ id, title, description, image_url, created_at }
  *   pins       pins テーブルの配列．{ id, map_id, x, y, title, content, pin_type, created_at }
  *   selectedPinId 詳細パネルで開いているピンの id．そのピンを強調表示する（未選択なら null）
- *   onPinClick ピンがクリックされたときに呼ぶ．引数はそのピン
+ *   onPinClick ピンとクリック回数を渡す（キーボード操作では 0）．
  *   onMapClick 画像の何もない場所がクリックされたときに呼ぶ．引数は x と y（どちらも0〜1）
  *   onPendingPinMove 渡すと，追加前の仮のピンをドラッグで動かせる．引数は x と y
  *   landmarks  「住所からピンを置く」の目印．[{ x, y }]．番号付きの丸で表示する（#25）
@@ -653,7 +653,7 @@ export function MapView({ map, pins = [], pendingPin = null, selectedPinId = nul
                 // 編集中のピンはドラッグ後のクリックを無視する
                 if (movablePinId === pin.id) return;
 
-                onPinClick?.(pin);
+                onPinClick?.(pin, event.detail);
               }}
               onDoubleClick={(event) => {
                 event.stopPropagation();

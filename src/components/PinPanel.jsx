@@ -57,6 +57,7 @@ export function PinPanel({
   onFocusedCommentDeleted,
   currentUser,
   isAdmin = false,
+  canModerateMap = false,
   canManagePin,
   saving = false,
   error = "",
@@ -403,21 +404,20 @@ export function PinPanel({
   }
 
   async function handleDeleteComment(comment) {
-    if (deletingCommentId !== null || !canManageContent(comment, currentUser?.id, isAdmin)) return;
+    if (deletingCommentId !== null || !(canModerateMap || canManageContent(comment, currentUser?.id, isAdmin))) return;
     if (!window.confirm("このコメントを削除しますか？")) return;
 
     setDeletingCommentId(comment.id);
     setCommentError("");
-    // 自分の投稿には既存の削除ルールを使い、他の人の投稿は管理者用の関数で削除する。
-    const isOwnComment = comment.user_id === currentUser.id;
-    const { data, error: deleteErr } = isOwnComment
-      ? await supabase.from("pin_comments").delete()
-        .eq("id", comment.id).eq("user_id", currentUser.id).select("id").maybeSingle()
-      : await deleteCommentAsAdmin(comment.id);
+    const useAdminDelete = isAdmin && comment.user_id !== currentUser.id;
+    const { data, error: deleteErr } = useAdminDelete
+      ? await deleteCommentAsAdmin(comment.id)
+      : await supabase.from("pin_comments").delete()
+        .eq("id", comment.id).eq("pin_id", pin.id).select("id").maybeSingle();
 
-    if (deleteErr?.code === "PGRST202" && !isOwnComment) {
+    if (deleteErr?.code === "PGRST202" && useAdminDelete) {
       setCommentError(ADMIN_COMMENT_DELETE_UNAVAILABLE_MESSAGE);
-    } else if (deleteErr || (isOwnComment && !data)) {
+    } else if (deleteErr || (!useAdminDelete && !data)) {
       console.error("コメントの削除に失敗", deleteErr);
       setCommentError("コメントを削除できませんでした。再読み込みして最新のコメントを確認してください。");
     } else {
@@ -1183,7 +1183,7 @@ export function PinPanel({
                   </p>
                 ) : (
                   comments.map((comment) => {
-                    const canManageComment = canManageContent(comment, currentUser?.id, isAdmin);
+                    const canManageComment = canModerateMap || canManageContent(comment, currentUser?.id, isAdmin);
                     const isEditingComment = canManageComment && editingCommentId === comment.id;
                     const commentActionsDisabled = deletingCommentId !== null || editingCommentId !== null;
                     const isFocused = String(comment.id) === focusedCommentId;

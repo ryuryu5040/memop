@@ -902,6 +902,58 @@ test("空DBの初期化SQLが完走し、公開・共有・管理者の権限を
       assert.deepEqual((await db.query("select display_name from public.user_display_names where user_id = $1", [owner])).rows,
         [{ display_name: "めもっぷの名前" }]);
     });
+
+    await t.test("一般ユーザーのマップ作成者は自分のマップのピンとコメントを管理できる", async () => {
+      await db.exec(await readFile(
+        new URL("../supabase/migrations/20261213051445_map_owner_moderation.sql", import.meta.url), "utf8",
+      ));
+      const addMap = async (userId) => (await db.query(
+        "insert into public.maps (user_id, title, image_url, visibility) values ($1, '確認用', 'test.png', 'public') returning id",
+        [userId],
+      )).rows[0].id;
+      const otherOwnerMap = await addMap(owner);
+      const visitorMap = await addMap(visitor);
+      const addPost = async (mapId) => {
+        const { rows: [pin] } = await db.query(
+          "insert into public.pins (map_id, user_id, title, x, y) values ($1, $2, '投稿されたピン', .5, .5) returning *",
+          [mapId, visitor],
+        );
+        const { rows: [comment] } = await db.query(
+          "insert into public.pin_comments (pin_id, user_id, content) values ($1, $2, '元の本文') returning *",
+          [pin.id, visitor],
+        );
+        return { pin, comment };
+      };
+      const { pin, comment } = await addPost(publicMap);
+      const other = await addPost(visitorMap);
+      const { rows: [{ id: sessionId }] } = await db.query("insert into auth.sessions (user_id) values ($1) returning id", [owner]);
+      await db.query("select set_config('request.jwt.claim.sub', $1, false), set_config('request.jwt.claims', $2, false)",
+        [owner, JSON.stringify({ session_id: sessionId })]);
+      await db.exec("set role authenticated");
+      assert.deepEqual((await db.query("select public.is_map_admin() as allowed")).rows, [{ allowed: false }]);
+
+      const renamePin = (pinId) => db.query("update public.pins set title = '更新したピン' where id = $1 returning *", [pinId]);
+      const deletePin = (pinId) => db.query("delete from public.pins where id = $1 returning id", [pinId]);
+      const editComment = (commentId, expected) => db.query(
+        "select public.edit_pin_comment($1, $2, ' 更新した本文 ') as content", [commentId, expected],
+      );
+      const deleteComment = (commentId) => db.query("delete from public.pin_comments where id = $1 returning id", [commentId]);
+      assert.deepEqual((await renamePin(other.pin.id)).rows, []);
+      assert.deepEqual((await editComment(other.comment.id, other.comment.content)).rows, [{ content: null }]);
+      assert.deepEqual((await deleteComment(other.comment.id)).rows, []);
+      assert.deepEqual((await deletePin(other.pin.id)).rows, []);
+
+      assert.deepEqual((await renamePin(pin.id)).rows, [{ ...pin, title: "更新したピン" }]);
+      await assert.rejects(db.query("update public.pins set map_id = $1 where id = $2", [otherOwnerMap, pin.id]), { code: "23514" });
+      await assert.rejects(db.query("update public.pins set created_at = created_at - interval '1 day' where id = $1", [pin.id]), { code: "23514" });
+      assert.deepEqual((await editComment(comment.id, "古い本文")).rows, [{ content: null }]);
+      assert.deepEqual((await editComment(comment.id, comment.content)).rows, [{ content: "更新した本文" }]);
+      assert.deepEqual((await db.query("select * from public.pin_comments where id = $1", [comment.id])).rows,
+        [{ ...comment, content: "更新した本文" }]);
+      assert.deepEqual((await deleteComment(comment.id)).rows, [{ id: comment.id }]);
+      assert.deepEqual((await deletePin(pin.id)).rows, [{ id: pin.id }]);
+      await db.exec("reset role");
+    });
   } finally {
     await db.close();
   }
