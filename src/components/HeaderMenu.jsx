@@ -9,7 +9,7 @@ const ADMIN_LINKS = [
   ["/admin/maps", "マップ管理"],
   ["/admin/folders", "フォルダ管理"],
   ["/admin/users", "ユーザー管理"],
-  ["/admin/comments", "コメント管理"],
+  ["/admin/comments", "ピン・コメント管理"],
   ["/admin/feedback-reports", "不具合報告一覧"],
 ];
 
