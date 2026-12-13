@@ -5,7 +5,7 @@ import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react"
 import { isSamePinPosition, isTileMap, pinPositionValues } from "../lib/tileMaps.js";
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { supabase } from "../lib/supabase";
-import { canManageContent } from "../lib/mapAccess";
+import { canManageContent, canModerateMapPost } from "../lib/mapAccess";
 import { getCurrentMapShare } from "../lib/mapShareAccess";
 import { folderHref, folderShareHeaders } from "../lib/folderShareAccess.js";
 import { getMapShareUrl } from "../lib/mapShareLinks";
@@ -125,8 +125,10 @@ export default function MapDetail({ currentUser, isAdmin, profile }) {
   // null のときはパネルを出さない．
   const [selectedPin, setSelectedPin] = useState(null);
   const selectedPinRef = useRef(null);
+  const pendingMarkerClick = useRef(null);
   selectedPinRef.current = selectedPin;
   const requestedPinMissing = requestedPinId && !pins.some((pin) => String(pin.id) === requestedPinId);
+  useEffect(() => () => window.clearTimeout(pendingMarkerClick.current), [id]);
 
   const [pendingPinAppearance, setPendingPinAppearance] = useState({
     kind: "pin",
@@ -217,9 +219,7 @@ export default function MapDetail({ currentUser, isAdmin, profile }) {
   }, [ratingEnabled]);
 
   function handlePinListClick(pin) {
-    setPinError("");
-    setIsEditingPin(false);
-    setSelectedPin(pin);
+    handlePinClick(pin);
     setIsPinListOpen(false);
   }
 
@@ -821,6 +821,7 @@ export default function MapDetail({ currentUser, isAdmin, profile }) {
    * position は，画像のマップなら { x, y }，地図のマップなら { lat, lng }．
    */
   async function handleMapClick(position) {
+    window.clearTimeout(pendingMarkerClick.current);
     // 「住所からピンを置く設定」を開いているときは，ピンではなく目印にする点を選ぶ
     if (landmarkSettings) {
       setLandmarkSettings((current) => current && { ...current, point: { x: position.x, y: position.y } });
@@ -864,8 +865,7 @@ export default function MapDetail({ currentUser, isAdmin, profile }) {
   }
 
   function openLandmarkSettings() {
-    setSelectedPin(null);
-    setIsEditingPin(false);
+    closePanel();
     setAddressPlacerOpen(false);
     setLandmarkError("");
     setLandmarkSettings({
@@ -924,6 +924,7 @@ export default function MapDetail({ currentUser, isAdmin, profile }) {
 
   /** ピンをクリックしたら詳細パネルを開く */
   function handlePinClick(pin) {
+    window.clearTimeout(pendingMarkerClick.current);
     // 「住所からピンを置く設定」の間は，ピンを開かない（設定パネルと重なるため）
     if (landmarkSettings) return;
     setPinError("");
@@ -931,12 +932,27 @@ export default function MapDetail({ currentUser, isAdmin, profile }) {
     setSelectedPin(pin);
   }
 
+  function handleMarkerClick(pin, clickCount) {
+    if (landmarkSettings) return;
+    if (pin.kind !== "button" || clickCount === 0) {
+      handlePinClick(pin);
+      return;
+    }
+
+    // 詳細を開くとマップ上のボタンが移動するため、2 回目のクリックを待つ。
+    window.clearTimeout(pendingMarkerClick.current);
+    pendingMarkerClick.current = window.setTimeout(() => handlePinClick(pin), 500);
+  }
 
   /** マップ移動ボタンをダブルクリックしたら直接移動する */
   async function handlePinDoubleClick(pin) {
-    if (pin.kind !== "button") return;
+    if (pin.kind !== "button" || landmarkSettings) return;
 
-    await handleNavigateToMap(pin.link_map_id);
+    window.clearTimeout(pendingMarkerClick.current);
+    if (!await handleNavigateToMap(pin.link_map_id)) {
+      setIsEditingPin(false);
+      setSelectedPin(pin);
+    }
   }
 
   async function validateMapDestination(linkMapId, requireCandidate = false) {
@@ -955,15 +971,17 @@ export default function MapDetail({ currentUser, isAdmin, profile }) {
   /** パネルの移動ボタンから移動する */
   async function handleNavigateToMap(linkMapId) {
     setPinError("");
-    if (!await validateMapDestination(linkMapId)) return;
+    if (!await validateMapDestination(linkMapId)) return false;
 
     // window.open は非同期処理（Supabase問い合わせ）の後に呼ぶと，
     // ユーザー操作起因のポップアップと認識されずブラウザにブロックされる
     // ことがある（特にSafari）．同じタブ内でのSPA遷移にしておけばその心配がない．
     navigate(`/maps/${linkMapId}`, { state: folderShare ? { folderShare } : null });
+    return true;
   }
 
   function closePanel() {
+    window.clearTimeout(pendingMarkerClick.current);
     setSelectedPin(null);
     setIsEditingPin(false);
     setPinError("");
@@ -1371,7 +1389,7 @@ export default function MapDetail({ currentUser, isAdmin, profile }) {
         error: userError,
       } = await supabase.auth.getUser();
 
-      const canEdit = canManageContent(selectedPin, user?.id, isAdmin && user?.id === currentUser?.id);
+      const canEdit = canModerateMapPost(selectedPin, map, user?.id, isAdmin && user?.id === currentUser?.id);
       if (userError || !canEdit) {
         setPinError("このピンは編集できません．");
         return;
@@ -1434,7 +1452,7 @@ export default function MapDetail({ currentUser, isAdmin, profile }) {
         error: userError,
       } = await supabase.auth.getUser();
 
-      const canDelete = canManageContent(selectedPin, user?.id, isAdmin && user?.id === currentUser?.id);
+      const canDelete = canModerateMapPost(selectedPin, map, user?.id, isAdmin && user?.id === currentUser?.id);
       if (userError || !canDelete) {
         setPinError("このピンは削除できません．");
         return;
@@ -2146,7 +2164,7 @@ export default function MapDetail({ currentUser, isAdmin, profile }) {
                       : null
                   }
                   selectedPinId={selectedPin?.id ?? null}
-                  onPinClick={handlePinClick}
+                  onPinClick={handleMarkerClick}
                   onPinDoubleClick={handlePinDoubleClick}
                   onMapClick={isEditingPin || !currentUser ? undefined : handleMapClick}
                   movablePinId={isEditingPin ? selectedPin?.id : null}
@@ -2171,7 +2189,7 @@ export default function MapDetail({ currentUser, isAdmin, profile }) {
               }
               // 詳細パネルで開いているピンをマップ上でも強調する（新規ピンは id が無いので対象外）
               selectedPinId={selectedPin?.id ?? null}
-              onPinClick={handlePinClick}
+              onPinClick={handleMarkerClick}
               onPinDoubleClick={handlePinDoubleClick}
               // 未ログインではピンを作れないので，地図を押しても何も起こさない．
               // （スクロールしようとして触れるたびに「ログインしてください」と出るのを防ぐ）
@@ -2209,7 +2227,8 @@ export default function MapDetail({ currentUser, isAdmin, profile }) {
             onFocusedCommentDeleted={clearDeletedCommentLink}
             currentUser={currentUser}
             isAdmin={isAdmin}
-            canManagePin={canManageContent(selectedPin, currentUser?.id, isAdmin)}
+            canManagePin={canModerateMapPost(selectedPin, map, currentUser?.id, isAdmin)}
+            canModerateMap={canEditMap}
             saving={savingPin}
             error={pinError}
             mapOptions={destinationMapOptions}

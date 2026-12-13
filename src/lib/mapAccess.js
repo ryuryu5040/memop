@@ -6,6 +6,10 @@ export function canManageContent(record, userId, isAdmin) {
   return Boolean(record && userId && (isAdmin || record.user_id === userId));
 }
 
+export function canModerateMapPost(post, map, userId, isAdmin) {
+  return Boolean(post && (canManageContent(post, userId, isAdmin) || canManageContent(map, userId, false)));
+}
+
 export function useMapAccess() {
   const [session, setSession] = useState(undefined);
   const [role, setRole] = useState(null);
