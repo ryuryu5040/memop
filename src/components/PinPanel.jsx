@@ -122,6 +122,11 @@ export function PinPanel({
   // コメント機能用のState
   const [comments, setComments] = useState([]);
   const commentDisplayNames = useCommentDisplayNames(comments);
+  const [editorNames, setEditorNames] = useState(null);
+  const currentEditorNames = editorNames && editorNames.pinId === pin.id && editorNames.userId === currentUserId
+    ? editorNames.names
+    : null;
+  const pinEditorName = currentEditorNames?.get(null);
   const [newComment, setNewComment] = useState("");
   const [loadingComments, setLoadingComments] = useState(true);
   const [submittingComment, setSubmittingComment] = useState(false);
@@ -353,6 +358,23 @@ export function PinPanel({
       supabase.removeChannel(channel);
     };
   }, [pin?.id, focusedCommentId, currentUserId]);
+
+  useEffect(() => {
+    if (!pin.id || isEditing) return;
+    const controller = new AbortController();
+
+    // 保存結果や変更通知で投稿が更新されたら、DBで確定した表示名を取得する。
+    supabase.rpc("get_pin_editor_names", { target_pin_id: pin.id })
+      .abortSignal(controller.signal)
+      .then(({ data, error }) => {
+        if (!controller.signal.aborted && !error) {
+          const names = new Map((data ?? []).map(({ comment_id, editor_name }) => [comment_id, editor_name]));
+          setEditorNames({ pinId: pin.id, userId: currentUserId, names });
+        }
+      });
+
+    return () => controller.abort();
+  }, [pin, comments, currentUserId, isEditing]);
 
   useEffect(() => {
     // 投稿先を開いたとき、長いコメント一覧でも対象が見える位置に移動する。
@@ -979,6 +1001,7 @@ export function PinPanel({
                 {pin.user_id === null ? "退会済み" : `@${pin.creator_username.replace(/^@/, "")}`}
               </p>
             )}
+            {pinEditorName && <p className="mb-1 break-words text-xs text-sub">{pinEditorName}が更新</p>}
 
             {pin.kind !== "button" && formatPinCategory(pin) && (
               <p className="mb-2">
@@ -1187,6 +1210,7 @@ export function PinPanel({
                     const isEditingComment = canManageComment && editingCommentId === comment.id;
                     const commentActionsDisabled = deletingCommentId !== null || editingCommentId !== null;
                     const isFocused = String(comment.id) === focusedCommentId;
+                    const commentEditorName = currentEditorNames?.get(comment.id);
 
                     return (
                       <div
@@ -1206,6 +1230,7 @@ export function PinPanel({
                             )}
                           </time>
                         </div>
+                        {commentEditorName && <p className="mt-0.5 break-words text-xs text-sub">{commentEditorName}が更新</p>}
                         {isEditingComment ? (
                           <CommentEditor
                             commentId={comment.id}
