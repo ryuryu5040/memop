@@ -290,7 +290,9 @@ export default function AdminComments({ isAdmin, roleChecked, refreshRole }) {
             コメント一覧
           </Link>
         </nav>
-        {showPins && <AdminPins />}
+        <div hidden={!showPins}>
+          <AdminPins active={showPins} refreshRole={refreshRole} />
+        </div>
         <div hidden={showPins}>
           {feedback?.error && <ErrorMessage message={feedback.error} />}
           {feedback?.message && (

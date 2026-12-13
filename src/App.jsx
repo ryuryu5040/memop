@@ -10,6 +10,8 @@ import {
 } from "react-router-dom";
 import { supabase } from "./lib/supabase.js";
 import { loginGuidePreference, takeLoginGuideDestination } from "./lib/loginGuide.js";
+import { getBannedLoginReturn } from "./lib/loginReturn.js";
+import { clearQueuedTermsAgreement } from "./lib/terms.js";
 import MapList from "./pages/MapList.jsx";
 import MapUpload from "./pages/MapUpload.jsx";
 import MapDetail from "./pages/MapDetail.jsx";
@@ -63,6 +65,16 @@ export default function App() {
   const accountCanUseApp = accountAccess?.accepted && !withdrawalPending;
   const canOpenWithoutAgreement = ["/terms", "/privacy", "/settings/withdraw"].includes(location.pathname.replace(/\/$/, ""));
   const displayNameSettings = useOwnDisplayName(accountCanUseApp ? currentUser?.id : null);
+  useEffect(() => {
+    const returnTo = getBannedLoginReturn(location);
+    if (!returnTo) return;
+
+    clearQueuedTermsAgreement();
+    takeLoginGuideDestination();
+    showToast("このアカウントは停止されています。", { tone: "error" });
+    navigate(returnTo, { replace: true, state: location.state });
+  }, [location, navigate]);
+
   useEffect(() => {
     if (!currentUser || !accountCanUseApp || canOpenWithoutAgreement) return;
     const returnTo = takeLoginGuideDestination();
