@@ -168,7 +168,10 @@ export default function App() {
           <Route path="/privacy" element={<LegalPage key={`privacy-${currentUser?.id}`} privacy isAdmin={isAdmin && accountCanUseApp} onPublish={refreshAfterLegalPublication} />} />
           <Route path="/settings/withdraw" element={<AccountWithdrawal key={currentUser?.id} currentUser={currentUser} authChecked={authChecked} accountAccess={accountAccess} onPending={recheckAccess} />} />
           <Route path="/" element={mapList} />
-          <Route path="/how-to-use" element={<HowToUse key={currentUser?.id} currentUser={currentUser} isAdmin={isAdmin} />} />
+          <Route
+            path="/how-to-use"
+            element={<HowToUse key={currentUser?.id} currentUser={currentUser} isAdmin={isAdmin} displayNameSettings={displayNameSettings} />}
+          />
           <Route path="/feedback" element={<FeedbackReport key={currentUser?.id} currentUser={currentUser} authChecked={authChecked} />} />
           <Route path="/rankings" element={<Rankings key={`rankings-${accessKey}`} currentUser={currentUser} authChecked={authChecked} />} />
           <Route path="/public-maps" element={<MapList key={`public-${accessKey}`} currentUser={currentUser} authChecked={authChecked} isAdmin={isAdmin} publicOnly />} />

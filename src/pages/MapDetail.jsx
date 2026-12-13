@@ -7,7 +7,7 @@ import { Link, useLocation, useNavigate, useParams, useSearchParams } from "reac
 import { supabase } from "../lib/supabase";
 import { canManageContent } from "../lib/mapAccess";
 import { getCurrentMapShare } from "../lib/mapShareAccess";
-import { folderHref } from "../lib/folderShareAccess.js";
+import { folderHref, folderShareHeaders } from "../lib/folderShareAccess.js";
 import { getMapShareUrl } from "../lib/mapShareLinks";
 import Loading from "../components/Loading";
 import ErrorMessage from "../components/ErrorMessage";
@@ -510,13 +510,18 @@ export default function MapDetail({ currentUser, isAdmin, profile }) {
       // マップがフォルダに入っている場合、親フォルダを順番にたどる
       const crumbs = [];
       let cursor = mapData.folder_id;
+      const shareHeaders = folderShareHeaders(mapData.folder_id, folderShare);
 
       while (cursor) {
-        const { data: folderData, error: folderError } = await supabase
+        const query = supabase
           .from("folders")
           .select("id, name, parent_folder_id")
-          .eq("id", cursor)
-          .maybeSingle();
+          .eq("id", cursor);
+        // マップのURLに持ち込まず、所属フォルダの読み取りにだけ共有キーを渡す。
+        if (cursor === mapData.folder_id) {
+          for (const [name, value] of Object.entries(shareHeaders)) query.setHeader(name, value);
+        }
+        const { data: folderData, error: folderError } = await query.maybeSingle();
 
         if (folderError) {
           throw folderError;
@@ -572,7 +577,7 @@ export default function MapDetail({ currentUser, isAdmin, profile }) {
     } finally {
       setLoading(false);
     }
-  }, [id, requestedPinId]);
+  }, [id, requestedPinId, folderShare]);
 
   useEffect(() => {
     loadMapDetail();
@@ -1504,9 +1509,7 @@ export default function MapDetail({ currentUser, isAdmin, profile }) {
     );
   }
 
-  const canReturnToFolder = map.folder_id && (
-    folderShare?.folderId === map.folder_id || breadcrumb.some((folder) => folder.id === map.folder_id)
-  );
+  const canReturnToFolder = map.folder_id && breadcrumb.some((folder) => folder.id === map.folder_id);
   const backHref = canReturnToFolder ? folderHref(map.folder_id, folderShare) : "/";
 
   const backLabel = canReturnToFolder
@@ -1564,7 +1567,7 @@ export default function MapDetail({ currentUser, isAdmin, profile }) {
           {breadcrumb.length === 0 ? (
             <HomeLink className="-ml-1 hidden rounded-md py-0.5 pl-0.5 pr-1.5 text-xs text-sub hover:bg-ink/5 hover:text-ink sm:inline-flex" />
           ) : (
-            <Breadcrumb folders={breadcrumb} className="hidden min-w-0 py-0.5 text-xs text-sub sm:block" />
+            <Breadcrumb folders={breadcrumb} folderShare={folderShare} className="hidden min-w-0 py-0.5 text-xs text-sub sm:block" />
           )}
           {isEditingMap ? (
             <form onSubmit={handleUpdateMap} className="mt-1 max-w-2xl">
