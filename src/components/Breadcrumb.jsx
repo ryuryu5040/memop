@@ -1,5 +1,6 @@
 import { Link } from "react-router-dom";
 import Icon from "./Icon.jsx";
+import { folderHref } from "../lib/folderShareAccess.js";
 
 /**
  * パンくずリスト（「ホーム › 親フォルダ › 子フォルダ」）．
@@ -13,11 +14,11 @@ import Icon from "./Icon.jsx";
  * 区切りは「›」．先頭の「ホーム」には，ほかの画面の「‹ ホーム」と違い矢印を付けない
  * （区切りの「›」と向きの違う矢印が並ぶと，どちらへ進むのか分かりにくくなるため）．
  */
-export default function Breadcrumb({ folders, currentIsLast = false, className = "" }) {
+export default function Breadcrumb({ folders, folderShare, currentIsLast = false, className = "" }) {
   const items = [{ id: "home", name: "ホーム", to: "/" }, ...folders.map((folder) => ({
     id: folder.id,
     name: folder.name,
-    to: `/folders/${folder.id}`,
+    to: folderHref(folder.id, folderShare),
   }))];
 
   return (

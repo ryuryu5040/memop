@@ -1,9 +1,11 @@
 import { useEffect, useState } from "react";
 import { Link, parsePath, useLocation } from "react-router-dom";
+import DisplayNameForm from "../components/DisplayNameForm.jsx";
 import EditableSection from "../components/EditableSection.jsx";
 import Icon from "../components/Icon.jsx";
 import { defaultGuideText, guideSections } from "../lib/howToUseContent.js";
 import { loginGuidePreference } from "../lib/loginGuide.js";
+import { DEFAULT_DISPLAY_NAME } from "../lib/displayName.js";
 import { supabase } from "../lib/supabase.js";
 import { showToast } from "../lib/toast.js";
 
@@ -117,7 +119,7 @@ function GuideField({ label, value, onChange, multiline = false, disabled, readO
   );
 }
 
-export default function HowToUse({ currentUser, isAdmin }) {
+export default function HowToUse({ currentUser, isAdmin, displayNameSettings }) {
   const returnTo = useLocation().state?.returnTo;
   const backTo = returnTo || "/";
   const [pendingPreference, setPendingPreference] = useState(null);
@@ -128,6 +130,7 @@ export default function HowToUse({ currentUser, isAdmin }) {
   const [saveError, setSaveError] = useState("");
   const hideOnLogin = currentUser?.user_metadata?.[loginGuidePreference] === true;
   const editing = Boolean(isAdmin && editor);
+  const Content = editing ? "form" : "div";
   const values = editing ? editor.values : { ...defaultGuideText, ...guide?.content };
   const customSections = (editing ? editor : guide)?.custom_sections ?? [];
 
@@ -244,7 +247,7 @@ export default function HowToUse({ currentUser, isAdmin }) {
 
   return (
     <div className="mx-auto h-full w-full max-w-4xl overflow-y-auto px-4 py-8 sm:px-6">
-      <form onSubmit={saveGuide}>
+      <Content onSubmit={editing ? saveGuide : undefined}>
         <div className="mb-8">
           {editing ? (
             <GuideField label="ページのタイトル" value={values.title} onChange={(value) => updateField("title", value)} disabled={saving} />
@@ -306,8 +309,13 @@ export default function HowToUse({ currentUser, isAdmin }) {
                   {values[descriptionKey(id)] == null
                     ? <GuideSectionContent fields={fields} values={values} />
                     : <GuideDescription text={values[descriptionKey(id)]} />}
+                  {id === "display-name-guide" && (
+                    currentUser
+                      ? <DisplayNameForm displayNameSettings={displayNameSettings} fallbackName={DEFAULT_DISPLAY_NAME} />
+                      : <p className="mt-3 text-sm text-sub">ユーザー名を設定するにはログインしてください。</p>
+                  )}
                   {link && (
-                    <Link to={link.to} state={link.to === "/settings/profile" ? { fromGuide: true, returnTo } : undefined} className={link.className}>
+                    <Link to={link.to} className={link.className}>
                       {link.label}
                     </Link>
                   )}
@@ -336,7 +344,7 @@ export default function HowToUse({ currentUser, isAdmin }) {
             <Link to={backTo} className="btn btn-primary">{parsePath(backTo).pathname === "/" ? "TOPへ" : "戻る"}</Link>
           )}
         </div>
-      </form>
+      </Content>
     </div>
   );
 }

@@ -7,7 +7,6 @@ export const guideSections = [
     fields: [
       { id: "displayName", label: "説明", text: "投稿する前に、めもっぷで使う名前を設定しましょう。あとからメニューのユーザー名を選んで変更できます。" },
     ],
-    link: { to: "/settings/profile", label: "ユーザー名の設定へ", className: "btn mt-4" },
   },
   {
     id: "posting-guidelines",

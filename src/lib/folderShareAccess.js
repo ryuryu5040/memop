@@ -9,9 +9,19 @@ export function currentFolderShare(location = window.location.href) {
   return { folderId: folderId.toLowerCase(), token: token.toLowerCase() };
 }
 
+function matchesShare(folderId, share) {
+  return share?.folderId === folderId && isUuid(folderId) && isUuid(share.token);
+}
+
+export function folderShareHeaders(folderId, share) {
+  return matchesShare(folderId, share)
+    ? { "x-folder-share-id": share.folderId, "x-folder-share-token": share.token }
+    : {};
+}
+
 export function folderHref(folderId, share) {
   const path = `/folders/${folderId}`;
-  return share?.folderId === folderId && isUuid(share.token)
+  return matchesShare(folderId, share)
     ? `${path}?${new URLSearchParams({ share: share.token })}`
     : path;
 }
@@ -23,7 +33,8 @@ export function addFolderShareHeaders(input, init, supabaseUrl) {
   const share = currentFolderShare();
   if (!share) return init;
   const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined));
-  headers.set("x-folder-share-id", share.folderId);
-  headers.set("x-folder-share-token", share.token);
+  for (const [name, value] of Object.entries(folderShareHeaders(share.folderId, share))) {
+    headers.set(name, value);
+  }
   return { ...init, headers };
 }
