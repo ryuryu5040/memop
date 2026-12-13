@@ -954,6 +954,102 @@ test("空DBの初期化SQLが完走し、公開・共有・管理者の権限を
       assert.deepEqual((await deletePin(pin.id)).rows, [{ id: pin.id }]);
       await db.exec("reset role");
     });
+
+    await t.test("閲覧できるピン・コメントに実際の最終更新者のユーザー名だけを返す", async () => {
+      await db.exec("select set_config('request.jwt.claim.sub', '', false)");
+      for (const migration of ["20261126000000_pin_categories.sql", "20261127000000_tile_maps.sql", "20261130000000_pin_price_tags.sql"]) {
+        await db.exec(await readFile(new URL(`../supabase/migrations/${migration}`, import.meta.url), "utf8"));
+      }
+      const addMap = async (visibility) => (await db.query(
+        "insert into public.maps (user_id, title, image_url, visibility) values ($1, '確認用', 'test.png', $2) returning id",
+        [owner, visibility],
+      )).rows[0].id;
+      const hiddenMap = await addMap("private");
+      const sharedMap = await addMap("unlisted");
+      const addPin = async (mapId) => (await db.query(
+        "insert into public.pins (map_id, user_id, title, x, y) values ($1, $2, '元のピン', .5, .5) returning id",
+        [mapId, visitor],
+      )).rows[0].id;
+      const pinId = await addPin(publicMap);
+      const hiddenPinId = await addPin(hiddenMap);
+      const sharedPinId = await addPin(sharedMap);
+      const { rows: [{ id: commentId }] } = await db.query(
+        "insert into public.pin_comments (pin_id, user_id, content) values ($1, $2, '元の本文') returning id",
+        [pinId, visitor],
+      );
+      const { rows: [{ token: shareToken }] } = await db.query(
+        "select token from private.map_share_tokens where map_id = $1", [sharedMap],
+      );
+      await db.exec(await readFile(
+        new URL("../supabase/migrations/20261213055205_post_editor_attribution.sql", import.meta.url), "utf8",
+      ));
+
+      const setUser = async (userId, headers = {}) => {
+        await db.exec("reset role");
+        const sessionId = userId ? (await db.query("insert into auth.sessions (user_id) values ($1) returning id", [userId])).rows[0].id : null;
+        await db.query(`select set_config('request.jwt.claim.sub', $1, false), set_config('request.jwt.claims', $2, false),
+          set_config('request.headers', $3, false)`, [userId, JSON.stringify({ session_id: sessionId }), JSON.stringify(headers)]);
+        await db.exec(userId ? "set role authenticated" : "set role anon");
+      };
+      const editors = async (target) => (await db.query(
+        "select * from public.get_pin_editor_names($1) order by comment_id nulls first", [target],
+      )).rows;
+      const pinEditor = (editor_name) => ({ comment_id: null, editor_name });
+      const commentEditor = (editor_name) => ({ comment_id: commentId, editor_name });
+
+      await setUser(owner);
+      assert.deepEqual(await editors(pinId), []);
+      await db.query("update public.user_display_names set display_name = '編集担当' where user_id = $1", [owner]);
+      await db.query("update public.pins set title = '編集したピン' where id = any($1::uuid[])", [[pinId, hiddenPinId, sharedPinId]]);
+      await db.query("select public.edit_pin_comment($1, '元の本文', '編集した本文')", [commentId]);
+      assert.deepEqual(await editors(pinId), [pinEditor("編集担当"), commentEditor("編集担当")]);
+      assert.deepEqual((await db.query(
+        "select pin.user_id as pin_author, comment.user_id as comment_author from public.pins pin join public.pin_comments comment on comment.pin_id = pin.id where comment.id = $1",
+        [commentId],
+      )).rows, [{ pin_author: visitor, comment_author: visitor }]);
+
+      await setUser("");
+      assert.deepEqual(await editors(pinId), [pinEditor("編集担当"), commentEditor("編集担当")]);
+      assert.deepEqual(await editors(hiddenPinId), []);
+      assert.deepEqual(await editors(sharedPinId), []);
+      await setUser("", { "x-map-share-id": sharedMap, "x-map-share-token": shareToken });
+      assert.deepEqual(await editors(sharedPinId), [pinEditor("編集担当")]);
+
+      await db.exec("reset role");
+      await db.query("delete from public.user_display_names where user_id = $1", [visitor]);
+      await setUser(visitor);
+      await assert.rejects(db.query("update private.post_editors set editor_id = $1", [visitor]), { code: "42501" });
+      await db.query("update public.pins set title = title where id = $1", [pinId]);
+      await db.query("insert into public.pin_marks (pin_id, user_id, kind) values ($1, $2, 'want')", [pinId, visitor]);
+      await db.query("select public.edit_pin_comment($1, '編集した本文', '編集した本文')", [commentId]);
+      assert.deepEqual(await editors(pinId), [pinEditor("編集担当"), commentEditor("編集担当")]);
+      await db.query("update public.pins set content = '投稿者による編集' where id = $1", [pinId]);
+      await db.query("select public.edit_pin_comment($1, '編集した本文', '投稿者による再編集')", [commentId]);
+      assert.deepEqual(await editors(pinId), [pinEditor("名無しさん"), commentEditor("名無しさん")]);
+
+      await db.exec("reset role");
+      const { rows: [{ id: departingEditor }] } = await db.query(
+        "insert into auth.users (id, email) values (gen_random_uuid(), 'departing-editor@example.invalid') returning id",
+      );
+      await db.query("insert into public.map_administrators (user_id) values ($1)", [departingEditor]);
+      await setUser(departingEditor);
+      await db.query("select public.accept_terms($1)", [`${TERMS_VERSION}.2`]);
+      await db.query("insert into public.user_display_names (user_id, display_name) values ($1, '引き継ぎ担当')", [departingEditor]);
+      await db.query("update public.pins set title = '非公開ピンを編集' where id = $1", [hiddenPinId]);
+      await setUser("");
+      assert.deepEqual(await editors(hiddenPinId), []);
+      assert.deepEqual((await db.query("select display_name from public.user_display_names where user_id = $1", [departingEditor])).rows, []);
+
+      await setUser(departingEditor);
+      await db.query("update public.pins set title = '管理者による編集' where id = $1", [pinId]);
+      await db.query("select public.edit_pin_comment($1, '投稿者による再編集', '管理者による編集')", [commentId]);
+      assert.deepEqual(await editors(pinId), [pinEditor("引き継ぎ担当"), commentEditor("引き継ぎ担当")]);
+      await db.exec("reset role");
+      await db.query("delete from auth.users where id = $1", [departingEditor]);
+      await setUser("");
+      assert.deepEqual(await editors(pinId), [pinEditor("退会済みユーザー"), commentEditor("退会済みユーザー")]);
+      await db.exec("reset role");
+    });
   } finally {
     await db.close();
   }
