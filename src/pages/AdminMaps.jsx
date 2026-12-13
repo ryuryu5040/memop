@@ -4,7 +4,8 @@ import { Link } from "react-router-dom";
 import { supabase } from "../lib/supabase.js";
 import ErrorMessage from "../components/ErrorMessage.jsx";
 import Loading from "../components/Loading.jsx";
-import { loadCreatorUsernames } from "../lib/creatorUsernames.js";
+import AdminCreatorLink from "../components/AdminCreatorLink.jsx";
+import { loadAdminCreatorEmails } from "../lib/adminCreatorEmails.js";
 
 const PAGE_SIZE = 50;
 
@@ -28,7 +29,7 @@ export default function AdminMaps({ isAdmin, roleChecked }) {
         .abortSignal(controller.signal);
 
       if (controller.signal.aborted) return;
-      const maps = error ? { data, error } : await loadCreatorUsernames(data ?? [], controller.signal);
+      const maps = error ? { data, error } : await loadAdminCreatorEmails(data ?? [], controller.signal);
       if (!controller.signal.aborted) setResult({ page, ...maps });
     }
 
@@ -71,15 +72,7 @@ export default function AdminMaps({ isAdmin, roleChecked }) {
                   <span className="shrink-0 text-xs text-slate-600">{getMapVisibilityLabel(map)}</span>
                 </Link>
                 <p className="break-all px-4 pb-3 text-xs text-slate-500">
-                  作成者　{map.user_id ? (
-                    <Link
-                      to={`/admin/users?${new URLSearchParams({ user: map.user_id })}`}
-                      className="relative z-10 text-accent-strong underline underline-offset-2"
-                      title="ユーザー管理で作成者を開く"
-                    >
-                      {map.creator_username ? `@${map.creator_username}` : map.user_id}
-                    </Link>
-                  ) : "作成者不明"}
+                  作成者　<AdminCreatorLink userId={map.user_id} email={map.creator_email} unknown="退会済み" />
                 </p>
               </li>
             ))}

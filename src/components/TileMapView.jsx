@@ -125,10 +125,10 @@ export default function TileMapView({
         });
         entry = { marker, pin, dragging: false };
         const current = entry;
-        marker.on("click", () => {
+        marker.on("click", (event) => {
           // 位置を編集中のピンは，ドラッグの終わりに届くクリックを無視する
           if (callbacksRef.current.movablePinId === current.pin.id) return;
-          callbacksRef.current.onPinClick?.(current.pin);
+          callbacksRef.current.onPinClick?.(current.pin, event.originalEvent?.detail);
         });
         marker.on("dblclick", () => {
           if (callbacksRef.current.movablePinId === current.pin.id) return;

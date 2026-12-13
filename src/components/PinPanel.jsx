@@ -57,6 +57,7 @@ export function PinPanel({
   onFocusedCommentDeleted,
   currentUser,
   isAdmin = false,
+  canModerateMap = false,
   canManagePin,
   saving = false,
   error = "",
@@ -121,6 +122,11 @@ export function PinPanel({
   // コメント機能用のState
   const [comments, setComments] = useState([]);
   const commentDisplayNames = useCommentDisplayNames(comments);
+  const [editorNames, setEditorNames] = useState(null);
+  const currentEditorNames = editorNames && editorNames.pinId === pin.id && editorNames.userId === currentUserId
+    ? editorNames.names
+    : null;
+  const pinEditorName = currentEditorNames?.get(null);
   const [newComment, setNewComment] = useState("");
   const [loadingComments, setLoadingComments] = useState(true);
   const [submittingComment, setSubmittingComment] = useState(false);
@@ -354,6 +360,23 @@ export function PinPanel({
   }, [pin?.id, focusedCommentId, currentUserId]);
 
   useEffect(() => {
+    if (!pin.id || isEditing) return;
+    const controller = new AbortController();
+
+    // 保存結果や変更通知で投稿が更新されたら、DBで確定した表示名を取得する。
+    supabase.rpc("get_pin_editor_names", { target_pin_id: pin.id })
+      .abortSignal(controller.signal)
+      .then(({ data, error }) => {
+        if (!controller.signal.aborted && !error) {
+          const names = new Map((data ?? []).map(({ comment_id, editor_name }) => [comment_id, editor_name]));
+          setEditorNames({ pinId: pin.id, userId: currentUserId, names });
+        }
+      });
+
+    return () => controller.abort();
+  }, [pin, comments, currentUserId, isEditing]);
+
+  useEffect(() => {
     // 投稿先を開いたとき、長いコメント一覧でも対象が見える位置に移動する。
     if (!loadingComments && hasFocusedComment && !isEditing) {
       focusedCommentRef.current?.scrollIntoView({ block: "nearest", behavior: scrollBehavior() });
@@ -403,21 +426,20 @@ export function PinPanel({
   }
 
   async function handleDeleteComment(comment) {
-    if (deletingCommentId !== null || !canManageContent(comment, currentUser?.id, isAdmin)) return;
+    if (deletingCommentId !== null || !(canModerateMap || canManageContent(comment, currentUser?.id, isAdmin))) return;
     if (!window.confirm("このコメントを削除しますか？")) return;
 
     setDeletingCommentId(comment.id);
     setCommentError("");
-    // 自分の投稿には既存の削除ルールを使い、他の人の投稿は管理者用の関数で削除する。
-    const isOwnComment = comment.user_id === currentUser.id;
-    const { data, error: deleteErr } = isOwnComment
-      ? await supabase.from("pin_comments").delete()
-        .eq("id", comment.id).eq("user_id", currentUser.id).select("id").maybeSingle()
-      : await deleteCommentAsAdmin(comment.id);
+    const useAdminDelete = isAdmin && comment.user_id !== currentUser.id;
+    const { data, error: deleteErr } = useAdminDelete
+      ? await deleteCommentAsAdmin(comment.id)
+      : await supabase.from("pin_comments").delete()
+        .eq("id", comment.id).eq("pin_id", pin.id).select("id").maybeSingle();
 
-    if (deleteErr?.code === "PGRST202" && !isOwnComment) {
+    if (deleteErr?.code === "PGRST202" && useAdminDelete) {
       setCommentError(ADMIN_COMMENT_DELETE_UNAVAILABLE_MESSAGE);
-    } else if (deleteErr || (isOwnComment && !data)) {
+    } else if (deleteErr || (!useAdminDelete && !data)) {
       console.error("コメントの削除に失敗", deleteErr);
       setCommentError("コメントを削除できませんでした。再読み込みして最新のコメントを確認してください。");
     } else {
@@ -618,7 +640,7 @@ export function PinPanel({
               {kind === "button" ? (
                 <>
                   <p className="text-xs leading-relaxed text-sub">
-                    移動先には、自分が作成したマップと保存したマップのうち、閲覧できる公開・URL限定公開マップを選べます。
+                    移動先には、自分で作成したマップやマイマップに保存したマップのうち、閲覧できる公開・URL限定公開マップを選べます。
                   </p>
                   <label className="flex min-h-10 cursor-pointer items-center gap-2 text-sm text-ink sm:min-h-8">
                     <input
@@ -974,11 +996,12 @@ export function PinPanel({
           </form>
         ) : (
           <div className="px-4 py-3">
-            {pin.creator_username && (
+            {(pin.user_id === null || pin.creator_username) && (
               <p className="mb-1 text-xs text-faint">
-                @{pin.creator_username.replace(/^@/, "")}
+                {pin.user_id === null ? "退会済み" : `@${pin.creator_username.replace(/^@/, "")}`}
               </p>
             )}
+            {pinEditorName && <p className="mb-1 break-words text-xs text-sub">{pinEditorName}が更新</p>}
 
             {pin.kind !== "button" && formatPinCategory(pin) && (
               <p className="mb-2">
@@ -1183,10 +1206,11 @@ export function PinPanel({
                   </p>
                 ) : (
                   comments.map((comment) => {
-                    const canManageComment = canManageContent(comment, currentUser?.id, isAdmin);
+                    const canManageComment = canModerateMap || canManageContent(comment, currentUser?.id, isAdmin);
                     const isEditingComment = canManageComment && editingCommentId === comment.id;
                     const commentActionsDisabled = deletingCommentId !== null || editingCommentId !== null;
                     const isFocused = String(comment.id) === focusedCommentId;
+                    const commentEditorName = currentEditorNames?.get(comment.id);
 
                     return (
                       <div
@@ -1197,7 +1221,7 @@ export function PinPanel({
                       >
                         <div className="flex items-baseline gap-2 text-xs text-faint">
                           <span className="min-w-0 truncate font-bold text-sub">
-                            {commentDisplayNames.get(comment.user_id) ?? DEFAULT_DISPLAY_NAME}
+                            {comment.user_id === null ? "退会済み" : commentDisplayNames.get(comment.user_id) ?? DEFAULT_DISPLAY_NAME}
                           </span>
                           <time dateTime={comment.created_at} className="shrink-0">
                             {new Date(comment.created_at).toLocaleString(
@@ -1206,6 +1230,7 @@ export function PinPanel({
                             )}
                           </time>
                         </div>
+                        {commentEditorName && <p className="mt-0.5 break-words text-xs text-sub">{commentEditorName}が更新</p>}
                         {isEditingComment ? (
                           <CommentEditor
                             commentId={comment.id}

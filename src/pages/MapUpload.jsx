@@ -1,6 +1,7 @@
 import MapVisibilitySelect from "../components/MapVisibilitySelect.jsx";
 import Icon from "../components/Icon.jsx";
 import { mapVisibilityValues } from "../lib/mapVisibility.js";
+import { currentFolderShare } from "../lib/folderShareAccess.js";
 import { getMapCreationErrorMessage, isMapVisibilityMissing, MAP_VISIBILITY_NOT_READY_MESSAGE } from "../lib/mapCreationErrors.js";
 import { CREATION_RESTRICTED_MESSAGE, isCreationRestrictionUnavailable } from "../lib/creationRestrictions.js";
 import {
@@ -117,6 +118,8 @@ export default function MapUpload() {
   const fileInputRef = useRef(null);
   const [searchParams] = useSearchParams();
   const folderId = searchParams.get("folder");
+  const folderShare = currentFolderShare();
+  const mapLinkState = folderShare?.folderId === folderId ? { folderShare } : null;
 
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
@@ -249,6 +252,14 @@ export default function MapUpload() {
         return;
       }
 
+      if (folderId) {
+        const { data: canAdd, error: folderError } = await supabase.rpc("can_edit_folder", { target_folder_id: folderId });
+        if (folderError || !canAdd) {
+          setError("このフォルダにマップを追加できません。フォルダの編集権限を確認してください。");
+          return;
+        }
+      }
+
       // 制限中は、マップ行の保存より先に行う画像のアップロードも始めない。
       const { data: restriction, error: restrictionError } = await supabase
         .from("user_creation_restrictions")
@@ -303,7 +314,7 @@ export default function MapUpload() {
             : getMapCreationErrorMessage(insertError));
           return;
         }
-        navigate(`/maps/${created.id}`, { replace: true });
+        navigate(`/maps/${created.id}`, { replace: true, state: mapLinkState });
         return;
       }
 
@@ -362,7 +373,7 @@ export default function MapUpload() {
 
       // 作成できたので詳細ページへ．replace にして，戻るボタンで
       // 作成済みのフォームに戻らないようにする．
-      navigate(`/maps/${created.id}`, { replace: true });
+      navigate(`/maps/${created.id}`, { replace: true, state: mapLinkState });
     } catch (e) {
       console.error("マップ作成中に予期しないエラー", e);
       setError(`予期しないエラーが発生しました．${e?.message ?? e}`);

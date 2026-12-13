@@ -113,7 +113,7 @@ export default function AdminUsers({ currentUserId, linkedUserId, isAdmin, roleC
     if (error?.code === "23514" && error.message === "last_map_admin") {
       setFeedback({ error: "最後の管理者の権限は解除できません。" });
     } else if (error?.code === "23514" && error.message === "cannot_promote_creation_restricted_user") {
-      setFeedback({ error: "先にこのユーザーの作成制限を解除してください。" });
+      setFeedback({ error: "先にこのアカウントの停止を解除してください。" });
     } else if (error) {
       setFeedback({ error: "権限変更の結果を確認できませんでした。最新の一覧を確認してください。" });
     } else {
@@ -131,8 +131,8 @@ export default function AdminUsers({ currentUserId, linkedUserId, isAdmin, roleC
     const restrict = !currentlyRestricted;
     const account = user.email || user.user_id;
     const question = restrict
-      ? `${account} のマップ・ピン・コメント・フォルダの新規作成を制限しますか？`
-      : `${account} の作成制限を解除しますか？`;
+      ? `${account} のアカウントを停止しますか？ログインや、新規投稿、既存の投稿の編集・削除ができなくなります。既存の投稿は残ります。`
+      : `${account} のアカウント停止を解除しますか？`;
     if (!window.confirm(question)) return;
 
     setFeedback(null);
@@ -145,18 +145,18 @@ export default function AdminUsers({ currentUserId, linkedUserId, isAdmin, roleC
 
       if (error?.code === "42501") refreshRole();
       if (error?.message === "creation_restriction_target_is_admin") {
-        setFeedback({ error: "管理者には作成制限を設定できません。" });
+        setFeedback({ error: "管理者のアカウントは停止できません。" });
       } else if (error?.code === "P0002") {
         setFeedback({ error: "対象のユーザーが見つかりませんでした。" });
       } else if (isCreationRestrictionUnavailable(error)) {
-        setFeedback({ error: "作成制限の設定は現在利用できません。" });
+        setFeedback({ error: "アカウント停止の設定は現在利用できません。" });
       } else if (error) {
-        setFeedback({ error: "作成制限の変更結果を確認できませんでした。最新の一覧を確認してください。" });
+        setFeedback({ error: "アカウント停止の変更結果を確認できませんでした。最新の一覧を確認してください。" });
       } else {
-        setFeedback({ message: restrict ? `${account} の作成を制限しました。` : `${account} の作成制限を解除しました。` });
+        setFeedback({ message: restrict ? `${account} のアカウントを停止しました。` : `${account} のアカウント停止を解除しました。` });
       }
     } catch {
-      setFeedback({ error: "作成制限の変更結果を確認できませんでした。最新の一覧を確認してください。" });
+      setFeedback({ error: "アカウント停止の変更結果を確認できませんでした。最新の一覧を確認してください。" });
     } finally {
       reloadUsers();
       setSavingChange(null);
@@ -201,8 +201,8 @@ export default function AdminUsers({ currentUserId, linkedUserId, isAdmin, roleC
         {!loading && result.restrictionError && (
           <p role="status" className="mb-4 text-sm text-sub">
             {isCreationRestrictionUnavailable(result.restrictionError)
-              ? "作成制限の設定は現在利用できません。"
-              : "作成制限の状態を取得できませんでした。"}
+              ? "アカウント停止の設定は現在利用できません。"
+              : "アカウントの停止状態を取得できませんでした。"}
             {!isCreationRestrictionUnavailable(result.restrictionError) && (
               <button type="button" className={`${buttonClass} ml-2`} onClick={reloadUsers}>
                 再読み込み
@@ -238,7 +238,7 @@ export default function AdminUsers({ currentUserId, linkedUserId, isAdmin, roleC
                       const actionLabel = user.is_admin ? "管理者を解除" : "管理者にする";
                       const isLinkedUser = user.user_id === linkedUserId;
                       const restricted = result.restrictedUserIds?.has(user.user_id) ?? false;
-                      const restrictionLabel = restricted ? "作成制限を解除" : "アカウントを制限";
+                      const restrictionLabel = restricted ? "停止を解除" : "アカウントを停止";
                       return (
                         // 他の管理ページと同じく，1件ごとに白い枠で区切る．
                         // ただしユーザーには「開く先」が無く，押せるのは権限を変えるボタンだけなので，
@@ -255,7 +255,7 @@ export default function AdminUsers({ currentUserId, linkedUserId, isAdmin, roleC
                               <span className="font-medium">{user.display_name ?? DEFAULT_DISPLAY_NAME}</span>
                               {user.user_id === currentUserId && <span className="ml-2 text-xs text-slate-500">自分</span>}
                               {isLinkedUser && <span className="ml-2 text-xs text-accent-strong">選択中のユーザー</span>}
-                              {restricted && <span className="ml-2 rounded-full bg-accent-soft px-2 py-1 text-xs text-accent-strong">作成制限中</span>}
+                              {restricted && <span className="ml-2 rounded-full bg-accent-soft px-2 py-1 text-xs text-accent-strong">停止中</span>}
                             </p>
                             <dl className="mt-2 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-sm">
                               <dt className="text-sub">メールアドレス</dt>
@@ -276,7 +276,7 @@ export default function AdminUsers({ currentUserId, linkedUserId, isAdmin, roleC
                               className={buttonClass}
                               aria-label={`${user.email || user.user_id} を${user.is_admin ? "一般ユーザーにする" : "管理者にする"}`}
                               disabled={saving || restricted}
-                              title={restricted ? "先に作成制限を解除してください" : undefined}
+                              title={restricted ? "先に停止を解除してください" : undefined}
                               onClick={() => changeAdminRole(user)}
                             >
                               {savingChange?.userId === user.user_id && savingChange.kind === "role"

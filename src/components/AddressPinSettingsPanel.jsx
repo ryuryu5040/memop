@@ -52,7 +52,7 @@ export default function AddressPinSettingsPanel({ settings, onChange, onSave, on
     // 見た目と置き場所は，ピンのパネル（PinPanel.jsx）と同じ．スマホでは地図の下，広い画面では右下に浮かべる．
     <div className="pin-sheet relative z-30 flex shrink-0 flex-col border-t border-line bg-surface sm:absolute sm:bottom-4 sm:right-4 sm:w-80 sm:rounded-xl sm:border sm:shadow-lg">
       <div className="flex shrink-0 items-center gap-1 border-b border-line py-1 pl-4 pr-1.5">
-        <p className="min-w-0 flex-1 truncate text-sm font-bold text-ink">住所からピンを置く設定</p>
+        <p className="min-w-0 flex-1 truncate text-sm font-bold text-ink">住所からピンを置く</p>
         <button
           type="button"
           onClick={onClose}

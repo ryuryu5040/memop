@@ -1,5 +1,6 @@
 import { createClient } from "@supabase/supabase-js";
 import { addMapShareHeaders } from "./mapShareAccess.js";
+import { addFolderShareHeaders } from "./folderShareAccess.js";
 
 /**
  * Supabase への接続設定．
@@ -23,6 +24,7 @@ import { addMapShareHeaders } from "./mapShareAccess.js";
 // そのままだとリクエスト先のURLにスラッシュが2つ並ぶ．
 const url = import.meta.env.VITE_SUPABASE_URL?.replace(/\/+$/, "");
 const key = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY;
+export const isStagingDatabase = url === "https://fxkiivksfqdagijlvnpk.supabase.co";
 
 if (!url || !key) {
   throw new Error(
@@ -33,6 +35,6 @@ if (!url || !key) {
 export const supabase = createClient(url, key, {
   global: {
     // RLS が共有リンクの対象を確認できるようにする。ログインの認証情報は SDK に任せる。
-    fetch: (input, init) => fetch(input, addMapShareHeaders(input, init, url)),
+    fetch: (input, init) => fetch(input, addFolderShareHeaders(input, addMapShareHeaders(input, init, url), url)),
   },
 });

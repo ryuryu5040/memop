@@ -2,6 +2,20 @@ import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { PGlite } from "@electric-sql/pglite";
+import { getGithubUsername } from "../src/lib/displayName.js";
+
+test("投稿者名は連携済みの GitHub ユーザー名に限る", () => {
+  const google = { provider: "google", identity_data: { name: "Sample Google Name" } };
+  const github = { provider: "github", identity_data: { user_name: "sample-github", name: "Sample Github Name" } };
+  const userMetadata = { user_name: "from-profile", preferred_username: "profile-name", name: "Sample Google Name" };
+  assert.equal(getGithubUsername({ identities: [google], user_metadata: userMetadata }), null);
+  assert.equal(getGithubUsername({ user_metadata: userMetadata }), null);
+  assert.equal(getGithubUsername({ identities: [google, github], user_metadata: userMetadata }), "sample-github");
+  assert.equal(getGithubUsername({ identities: [{ provider: "github", identity_data: {
+    user_name: " ", preferred_username: " second-handle ",
+  } }] }), "second-handle");
+  assert.equal(getGithubUsername({ identities: [{ provider: "github", identity_data: { name: "Sample Github Name" } }] }), null);
+});
 
 const db = new PGlite();
 const owner = "00000000-0000-4000-8000-000000000001";

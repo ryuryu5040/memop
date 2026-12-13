@@ -1,6 +1,7 @@
 import { getMapVisibilityLabel } from "../lib/mapVisibility.js";
 import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
+import AdminPins from "./AdminPins.jsx";
 import CommentEditor from "../components/CommentEditor.jsx";
 import ErrorMessage from "../components/ErrorMessage.jsx";
 import Icon from "../components/Icon.jsx";
@@ -49,6 +50,8 @@ async function addPinIcons(comments, signal) {
 }
 
 export default function AdminComments({ isAdmin, roleChecked, refreshRole }) {
+  const [searchParams] = useSearchParams();
+  const showPins = searchParams.get("view") === "pins";
   const [page, setPage] = useState(0);
   const [result, setResult] = useState(null);
   const [listVersion, setListVersion] = useState(0);
@@ -60,7 +63,7 @@ export default function AdminComments({ isAdmin, roleChecked, refreshRole }) {
 
   useEffect(() => {
     // URLを直接開いても、管理者だと確認するまでは一覧を要求しない。
-    if (!isAdmin) return;
+    if (!isAdmin || showPins) return;
 
     const controller = new AbortController();
     async function loadComments() {
@@ -86,7 +89,7 @@ export default function AdminComments({ isAdmin, roleChecked, refreshRole }) {
 
     loadComments();
     return () => controller.abort();
-  }, [isAdmin, page, listVersion, refreshRole]);
+  }, [isAdmin, showPins, page, listVersion, refreshRole]);
 
   async function deleteComment(comment) {
     if (!isAdmin || deletingCommentId !== null) return;
@@ -175,7 +178,7 @@ export default function AdminComments({ isAdmin, roleChecked, refreshRole }) {
 
   // コメント1件分の表示
   function renderComment(comment) {
-    const author = commentDisplayNames.get(comment.user_id) ?? DEFAULT_DISPLAY_NAME;
+    const author = comment.user_id === null ? "退会済み" : commentDisplayNames.get(comment.user_id) ?? DEFAULT_DISPLAY_NAME;
     const postedAt = comment.created_at ? new Date(comment.created_at) : null;
     const target = new URLSearchParams({ pin: comment.pin_id, comment: comment.comment_id });
     const isEditingComment = editingCommentId === comment.comment_id;
@@ -278,95 +281,108 @@ export default function AdminComments({ isAdmin, roleChecked, refreshRole }) {
   return (
     <section className="h-full overflow-y-auto">
       <div className="mx-auto max-w-3xl px-4 py-6 sm:px-6">
-        <h1 className="mb-4 text-xl font-bold text-slate-800">コメント管理</h1>
-        {feedback?.error && <ErrorMessage message={feedback.error} />}
-        {feedback?.message && (
-          <p role="status" className="mb-4 rounded-md bg-white px-4 py-3 text-sm text-slate-700">
-            {feedback.message}
-          </p>
-        )}
-        {!pageReady ? (
-          <Loading />
-        ) : result.error?.code === "PGRST202" ? (
-          <ErrorMessage message="コメント管理は現在利用できません。運営担当者にお問い合わせください。" />
-        ) : result.error ? (
-          <ErrorMessage message={result.error.code
-            ? `コメント一覧を取得できませんでした。（エラーコード: ${result.error.code}）`
-            : "コメント一覧を取得できませんでした。"} />
-        ) : comments.length === 0 ? (
-          <p className="text-sm text-slate-600">このページにコメントはありません。</p>
-        ) : (
-          <>
-            {/*
-              マップごとのタブ．「すべて」では全マップ分を，マップ名のタブではそのマップのコメントだけを出す．
-              マップが多いと横に長くなるので，はみ出した分は横スクロールで見せる．
-              本文の編集中は，書きかけの内容が消えないよう切り替えられないようにしている．
-            */}
-            <div
-              role="tablist"
-              aria-label="マップごとに表示"
-              onKeyDown={handleTabKeyDown}
-              className="-mx-1 mb-4 flex gap-1.5 overflow-x-auto px-1 pb-1"
-            >
-              {tabs.map((tab, index) => {
-                const selected = tab.id === activeMapId;
-                return (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    role="tab"
-                    id={`admin-comments-tab-${index}`}
-                    aria-selected={selected}
-                    aria-controls="admin-comments-panel"
-                    // 矢印キーでタブの間を移動できるよう，Tab キーで止まるのは選択中のタブだけにする
-                    tabIndex={selected ? 0 : -1}
-                    disabled={editingCommentId !== null && !selected}
-                    onClick={() => setSelectedMapId(tab.id)}
-                    className={`flex min-h-10 max-w-56 shrink-0 items-center gap-1.5 rounded-lg border px-3 text-sm disabled:cursor-not-allowed disabled:opacity-50 sm:min-h-8 ${selected
-                      ? "border-ink bg-ink font-bold text-white"
-                      : "border-line-strong bg-surface text-sub hover:text-ink"
-                      }`}
-                  >
-                    <span className="min-w-0 truncate">{tab.label}</span>
-                    <span className={`text-xs font-normal ${selected ? "text-white/80" : "text-faint"}`}>{tab.count}</span>
-                  </button>
-                );
-              })}
-            </div>
+        <h1 className="mb-4 text-xl font-bold text-slate-800">ピン・コメント管理</h1>
+        <nav aria-label="管理する内容" className="mb-4 flex flex-wrap gap-2">
+          <Link to="?view=pins" aria-current={showPins ? "page" : undefined} className={showPins ? "btn btn-primary" : "btn"}>
+            ピン一覧
+          </Link>
+          <Link to="/admin/comments" aria-current={showPins ? undefined : "page"} className={showPins ? "btn" : "btn btn-primary"}>
+            コメント一覧
+          </Link>
+        </nav>
+        <div hidden={!showPins}>
+          <AdminPins active={showPins} refreshRole={refreshRole} />
+        </div>
+        <div hidden={showPins}>
+          {feedback?.error && <ErrorMessage message={feedback.error} />}
+          {feedback?.message && (
+            <p role="status" className="mb-4 rounded-md bg-white px-4 py-3 text-sm text-slate-700">
+              {feedback.message}
+            </p>
+          )}
+          {!pageReady ? (
+            <Loading />
+          ) : result.error?.code === "PGRST202" ? (
+            <ErrorMessage message="コメント管理は現在利用できません。運営担当者にお問い合わせください。" />
+          ) : result.error ? (
+            <ErrorMessage message={result.error.code
+              ? `コメント一覧を取得できませんでした。（エラーコード: ${result.error.code}）`
+              : "コメント一覧を取得できませんでした。"} />
+          ) : comments.length === 0 ? (
+            <p className="text-sm text-slate-600">このページにコメントはありません。</p>
+          ) : (
+            <>
+              {/*
+                マップごとのタブ．「すべて」では全マップ分を，マップ名のタブではそのマップのコメントだけを出す．
+                マップが多いと横に長くなるので，はみ出した分は横スクロールで見せる．
+                本文の編集中は，書きかけの内容が消えないよう切り替えられないようにしている．
+              */}
+              <div
+                role="tablist"
+                aria-label="マップごとに表示"
+                onKeyDown={handleTabKeyDown}
+                className="-mx-1 mb-4 flex gap-1.5 overflow-x-auto px-1 pb-1"
+              >
+                {tabs.map((tab, index) => {
+                  const selected = tab.id === activeMapId;
+                  return (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      role="tab"
+                      id={`admin-comments-tab-${index}`}
+                      aria-selected={selected}
+                      aria-controls="admin-comments-panel"
+                      // 矢印キーでタブの間を移動できるよう，Tab キーで止まるのは選択中のタブだけにする
+                      tabIndex={selected ? 0 : -1}
+                      disabled={editingCommentId !== null && !selected}
+                      onClick={() => setSelectedMapId(tab.id)}
+                      className={`flex min-h-10 max-w-56 shrink-0 items-center gap-1.5 rounded-lg border px-3 text-sm disabled:cursor-not-allowed disabled:opacity-50 sm:min-h-8 ${selected
+                        ? "border-ink bg-ink font-bold text-white"
+                        : "border-line-strong bg-surface text-sub hover:text-ink"
+                        }`}
+                    >
+                      <span className="min-w-0 truncate">{tab.label}</span>
+                      <span className={`text-xs font-normal ${selected ? "text-white/80" : "text-faint"}`}>{tab.count}</span>
+                    </button>
+                  );
+                })}
+              </div>
 
-            <div
-              role="tabpanel"
-              id="admin-comments-panel"
-              aria-labelledby={`admin-comments-tab-${activeTabIndex}`}
-              className="space-y-6"
-            >
-              {visibleGroups.map((group) => (
-                <section key={group.mapId} aria-label={group.title}>
-                  <h2 className="mb-2 flex min-w-0 items-center gap-2 text-sm font-bold text-sub">
-                    <Icon name="map" />
-                    <span className="min-w-0 truncate">{group.title}</span>
-                    <span className="tag">{group.visibilityLabel}</span>
-                    <span className="shrink-0 font-normal">{group.comments.length}件</span>
-                  </h2>
-                  <ul className="space-y-1.5">
-                    {group.comments.map(renderComment)}
-                  </ul>
-                </section>
-              ))}
-            </div>
-          </>
-        )}
-        {(page > 0 || hasNextPage) && (
-          <nav aria-label="コメント一覧のページ" className="mt-4 flex items-center gap-3">
-            <button type="button" className={pageButton} disabled={!pageReady || page === 0 || commentActionsDisabled} onClick={() => setPage(page - 1)}>
-              前へ
-            </button>
-            <span className="text-sm text-slate-600">{page + 1} ページ</span>
-            <button type="button" className={pageButton} disabled={!hasNextPage || commentActionsDisabled} onClick={() => setPage(page + 1)}>
-              次へ
-            </button>
-          </nav>
-        )}
+              <div
+                role="tabpanel"
+                id="admin-comments-panel"
+                aria-labelledby={`admin-comments-tab-${activeTabIndex}`}
+                className="space-y-6"
+              >
+                {visibleGroups.map((group) => (
+                  <section key={group.mapId} aria-label={group.title}>
+                    <h2 className="mb-2 flex min-w-0 items-center gap-2 text-sm font-bold text-sub">
+                      <Icon name="map" />
+                      <span className="min-w-0 truncate">{group.title}</span>
+                      <span className="tag">{group.visibilityLabel}</span>
+                      <span className="shrink-0 font-normal">{group.comments.length}件</span>
+                    </h2>
+                    <ul className="space-y-1.5">
+                      {group.comments.map(renderComment)}
+                    </ul>
+                  </section>
+                ))}
+              </div>
+            </>
+          )}
+          {(page > 0 || hasNextPage) && (
+            <nav aria-label="コメント一覧のページ" className="mt-4 flex items-center gap-3">
+              <button type="button" className={pageButton} disabled={!pageReady || page === 0 || commentActionsDisabled} onClick={() => setPage(page - 1)}>
+                前へ
+              </button>
+              <span className="text-sm text-slate-600">{page + 1} ページ</span>
+              <button type="button" className={pageButton} disabled={!hasNextPage || commentActionsDisabled} onClick={() => setPage(page + 1)}>
+                次へ
+              </button>
+            </nav>
+          )}
+        </div>
       </div>
     </section>
   );
