@@ -21,7 +21,7 @@ export function FolderSharedRoleSelect({ id, value, onChange, disabled }) {
   );
 }
 
-export default function FolderSettings({ folder, onSaved, onClose }) {
+export default function FolderSettings({ folder, showFolderName, onSaved, onClose }) {
   const [draftVisibility, setVisibility] = useState(null);
   const [draftRole, setRole] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -57,8 +57,9 @@ export default function FolderSettings({ folder, onSaved, onClose }) {
     <section className="mt-4 max-w-2xl space-y-4 rounded-xl border border-line bg-surface p-4" aria-labelledby="folder-settings-heading">
       <div className="flex items-center justify-between gap-2">
         <h3 id="folder-settings-heading" className="font-bold text-ink">フォルダ設定</h3>
-        <button type="button" className="btn btn-sm" onClick={onClose} disabled={busy}>閉じる</button>
+        <button type="button" className="btn btn-sm" onClick={onClose} disabled={busy} autoFocus>閉じる</button>
       </div>
+      {showFolderName && <p className="break-words text-sm text-sub">{folder.name}</p>}
       <form onSubmit={saveSettings}>
         <MapVisibilitySelect id="folder-visibility" value={visibility} onChange={setVisibility}
           disabled={busy} options={FOLDER_VISIBILITIES} />

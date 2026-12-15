@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link, parsePath, useLocation } from "react-router-dom";
+import { Link, parsePath, useLocation } from "react-router";
 import DisplayNameForm from "../components/DisplayNameForm.jsx";
 import EditableSection from "../components/EditableSection.jsx";
 import Icon from "../components/Icon.jsx";

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link } from "react-router";
 import { supabase } from "../lib/supabase.js";
 import AuthButton from "../components/AuthButton.jsx";
 import Icon from "../components/Icon.jsx";

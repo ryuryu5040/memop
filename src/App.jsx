@@ -7,7 +7,7 @@ import {
   Link,
   useLocation,
   useNavigate,
-} from "react-router-dom";
+} from "react-router";
 import { supabase } from "./lib/supabase.js";
 import { loginGuidePreference, takeLoginGuideDestination } from "./lib/loginGuide.js";
 import { getBannedLoginReturn } from "./lib/loginReturn.js";

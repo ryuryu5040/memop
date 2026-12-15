@@ -1,4 +1,4 @@
-import { Link, useLocation } from "react-router-dom";
+import { Link, useLocation } from "react-router";
 import AuthButton from "../components/AuthButton.jsx";
 import DisplayNameForm from "../components/DisplayNameForm.jsx";
 import Loading from "../components/Loading.jsx";
