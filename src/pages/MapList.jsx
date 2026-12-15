@@ -181,7 +181,7 @@ export default function MapList({ currentUser, authChecked, isAdmin, publicOnly 
 
   // 今開いているフォルダの名前編集に使う状態
   const [isEditingFolder, setIsEditingFolder] = useState(false);
-  const [showFolderSettings, setShowFolderSettings] = useState(false);
+  const [settingsFolderId, setSettingsFolderId] = useState(null);
   const [editingFolderName, setEditingFolderName] = useState("");
   const [updatingFolder, setUpdatingFolder] = useState(false);
   const [deletingFolderId, setDeletingFolderId] = useState(null);
@@ -192,6 +192,22 @@ export default function MapList({ currentUser, authChecked, isAdmin, publicOnly 
   const canManageFolder = canManageContent(folder, currentUser?.id, isAdmin);
   const canEditCurrentFolder = canEditFolder(folder, currentUser?.id, isAdmin);
   const canCreateHere = currentUser && (!folderId || canEditCurrentFolder);
+  const settingsFolder = folder?.id === settingsFolderId
+    ? folder
+    : childFolders.find((entry) => entry.id === settingsFolderId);
+
+  function openFolderSettings(targetFolderId) {
+    setOpenMenu(null);
+    setSettingsFolderId(targetFolderId);
+  }
+
+  function handleFolderSettingsSaved(updated) {
+    setFolder((current) => current?.id === updated.id ? updated : current);
+    setChildFolders((current) => current.map((entry) =>
+      entry.id === updated.id ? { ...entry, ...updated } : entry,
+    ));
+    setFolderListVersion((version) => version + 1);
+  }
 
   async function copyItemUrl(type, id) {
     const menuKey = `${type}-${id}`;
@@ -291,7 +307,7 @@ export default function MapList({ currentUser, authChecked, isAdmin, publicOnly 
   useEffect(() => {
     setIsEditingFolder(false);
     setEditingFolderName("");
-    setShowFolderSettings(false);
+    setSettingsFolderId(null);
     setIsCreatingFolder(false);
     setNewFolderName("");
     setNewFolderVisibility("private");
@@ -1154,7 +1170,7 @@ export default function MapList({ currentUser, authChecked, isAdmin, publicOnly 
               )}
               {canManageFolder && (
                 <>
-                  <MenuItem icon="edit" onClick={() => { setOpenMenu(null); setShowFolderSettings(true); }}>
+                  <MenuItem icon="edit" onClick={() => openFolderSettings(folder.id)}>
                     フォルダ設定
                   </MenuItem>
                   <MenuItem
@@ -1181,9 +1197,14 @@ export default function MapList({ currentUser, authChecked, isAdmin, publicOnly 
           {currentUser && !canManageFolder && ` ・ ${canEditCurrentFolder ? "編集者" : "閲覧者"}`}
         </p>
       )}
-      {folder && canManageFolder && showFolderSettings && (
-        <FolderSettings key={folder.id} folder={folder} onClose={() => setShowFolderSettings(false)}
-          onSaved={(updated) => { setFolder(updated); setFolderListVersion((version) => version + 1); }} />
+      {canManageContent(settingsFolder, currentUser?.id, isAdmin) && (
+        <FolderSettings
+          key={settingsFolder.id}
+          folder={settingsFolder}
+          showFolderName={settingsFolder.id !== folder?.id}
+          onClose={() => setSettingsFolderId(null)}
+          onSaved={handleFolderSettingsSaved}
+        />
       )}
 
       {isCreatingFolder && canCreateHere && (
@@ -1386,6 +1407,10 @@ export default function MapList({ currentUser, authChecked, isAdmin, publicOnly 
                     </MenuItem>}
 
                     {canManageContent(f, currentUser?.id, isAdmin) && (
+                      <>
+                        <MenuItem icon="edit" onClick={() => openFolderSettings(f.id)}>
+                          フォルダ設定
+                        </MenuItem>
                         <MenuItem
                           icon="trash"
                           danger
@@ -1397,7 +1422,8 @@ export default function MapList({ currentUser, authChecked, isAdmin, publicOnly 
                         >
                           削除
                         </MenuItem>
-                      )}
+                      </>
+                    )}
                   </ThreeDotMenu>}
                   </div>
                 </li>
