@@ -1,6 +1,6 @@
 import { getMapVisibilityLabel } from "../lib/mapVisibility.js";
 import { useEffect, useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router";
 import AdminPins from "./AdminPins.jsx";
 import CommentEditor from "../components/CommentEditor.jsx";
 import ErrorMessage from "../components/ErrorMessage.jsx";

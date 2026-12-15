@@ -1,7 +1,7 @@
 import { getMapVisibility, getMapVisibilityLabel } from "../lib/mapVisibility.js";
 import { subscribeSavedMapsChanged } from "../lib/savedMaps.js";
 import { useEffect, useRef, useState } from "react";
-import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useParams } from "react-router";
 import { supabase } from "../lib/supabase";
 import { canManageContent } from "../lib/mapAccess";
 import { getMapShareUrl } from "../lib/mapShareLinks";

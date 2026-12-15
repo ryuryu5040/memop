@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router";
 import AuthButton from "../components/AuthButton.jsx";
 import Loading from "../components/Loading.jsx";
 import { supabase } from "../lib/supabase.js";

@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { NavLink } from "react-router-dom";
+import { NavLink } from "react-router";
 import { DEFAULT_DISPLAY_NAME } from "../lib/displayName.js";
 import AuthButton from "./AuthButton.jsx";
 import Icon from "./Icon.jsx";
