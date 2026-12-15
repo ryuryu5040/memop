@@ -15,7 +15,7 @@ import {
 } from "../lib/tileMaps.js";
 import Loading from "../components/Loading";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router";
 import { supabase } from "../lib/supabase";
 import { MAP_IMAGE_BUCKET } from "../lib/mapImages";
 import { compressImage } from "../lib/imageCompression.js";

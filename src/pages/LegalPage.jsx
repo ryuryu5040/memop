@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link } from "react-router";
 import EditableSection from "../components/EditableSection.jsx";
 import Icon from "../components/Icon.jsx";
 import Loading from "../components/Loading.jsx";

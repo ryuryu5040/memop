@@ -3,7 +3,7 @@ import { getMapVisibility, getMapVisibilityLabel, mapVisibilityValues } from "..
 import { subscribeSavedMapsChanged } from "../lib/savedMaps.js";
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { isSamePinPosition, isTileMap, pinPositionValues } from "../lib/tileMaps.js";
-import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 import { supabase } from "../lib/supabase";
 import { canManageContent, canModerateMapPost } from "../lib/mapAccess";
 import { getCurrentMapShare } from "../lib/mapShareAccess";

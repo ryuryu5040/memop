@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link } from "react-router";
 import { isStagingDatabase, supabase } from "../lib/supabase.js";
 import { DEFAULT_DISPLAY_NAME } from "../lib/displayName.js";
 import { queueLoginGuide, takeLoginGuideDestination } from "../lib/loginGuide.js";
